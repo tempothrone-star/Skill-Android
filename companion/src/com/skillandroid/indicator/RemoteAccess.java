@@ -67,8 +67,12 @@ final class RemoteAccess {
     }
 
     static String verificationCode(String token) {
+        return verificationCode(token.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    static String verificationCode(byte[] data) {
         try {
-            byte[] hash = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII));
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(data);
             return String.format(java.util.Locale.ROOT, "%02X%02X%02X%02X",
                     hash[0] & 255, hash[1] & 255, hash[2] & 255, hash[3] & 255);
         } catch (NoSuchAlgorithmException unavailable) {

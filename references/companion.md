@@ -4,7 +4,7 @@ The optional app guides the owner to Android's Developer options and shows a qui
 
 ## Install and turn on the indicator
 
-1. Ask your agent for the APK, or download the signed [Agent Activity 1.5 APK](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.5.0/Agent-Activity.apk) from the project's [GitHub Release](https://github.com/tempothrone-star/Skill-Android/releases/tag/v1.5.0). The same APK installs on Android 5.0 and later. Open the downloaded file on the device and follow Android's installer prompts. [Build instructions](../companion/README.md)
+1. Ask your agent for the APK, or download the signed [Agent Activity 1.6 APK](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.6.0/Agent-Activity.apk) from the project's [GitHub Release](https://github.com/tempothrone-star/Skill-Android/releases/tag/v1.6.0). The same APK installs on Android 5.0 and later. Open the downloaded file on the device and follow Android's installer prompts. [Build instructions](../companion/README.md)
 2. Open **Agent Activity**. The app selects the USB or Wi-Fi setup directions for the detected Android version and only offers supported features. Switch on **Show activity indicator**, follow the notification prompt if Android shows one, and select **Preview notification**. Choose **Open About this device** if Developer options is hidden. When Developer options is visible, open it from the app and use the USB or Wireless debugging switch. Android handles the system changes and trust prompts. [Android setup](https://developer.android.com/studio/debug/dev-options)
 3. In Hermes or OpenClaw, say `/android-adb show activity on my-phone while you work` and specify the task. To check it directly, run the commands below on the paired ADB host, using `py -3` instead of `python3` on Windows.
 
@@ -17,6 +17,8 @@ python3 scripts/android_adb.py indicator my-phone stop --session TOKEN
 Use the `session` token printed by `start`. Separate tasks have separate tokens. Turn the switch off on the phone to clear all Agent Activity notifications and disable future ones. This controls the indicator. To end a task, cancel it in the agent or disconnect debugging in Android.
 
 For a remote agent, follow [verified SSH sharing](secure-sharing.md). **Allow remote access** asks you to choose 1–60 minutes. When a request arrives, **Review connection** shows the enrolled device alias and a code to compare with the agent. The countdown starts after approval. Switch off access to close the window immediately. For a self-hosted public endpoint, use the [PC relay guide](internet-sharing.md).
+
+To keep debugging off, use [Share an app without ADB](app-sharing.md). It uses an encrypted app connection after the owner enables Accessibility and approves a timed invitation.
 
 ## Verify the phone's setup
 
@@ -32,7 +34,7 @@ Attach the verified file to your reply when attachments are supported and always
 
 ## Troubleshooting
 
-If the notification icon is hidden, check the notification shade and Android's channel settings for **Agent automation**. If the helper reports that the app did not respond, open it once and confirm it is installed under the current Android user. The component only accepts commands from a caller with Android's privileged `DUMP` permission, which the standard ADB shell holds. Some manufacturer or managed builds can limit shell behavior. The companion requires notification permission, uses no network permissions, and adds no automation privileges.
+If the notification icon is hidden, check the notification shade and Android's channel settings for **Agent automation**. If the ADB helper reports that the app did not respond, open it once and confirm it is installed under the current Android user. The ADB component accepts calls from Android's privileged `DUMP` permission, which the standard ADB shell holds. Some manufacturer or managed builds can limit shell behavior. App sharing uses the network and the Accessibility service only for an owner-approved session.
 
 On Android 5 through 7, expiry uses a local alarm. Android can defer it while the device sleeps. Manage app notifications in Android settings and use the preview to check visibility. On Android 5 and 6 the local indicator is available. Verified SSH sharing starts at Android 7, where the app can check notification delivery permission and lock state.
 

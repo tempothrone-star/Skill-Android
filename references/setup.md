@@ -50,7 +50,7 @@ When the helper registered a manual IP transport and could not see mDNS at enrol
 | No local Wi-Fi, or older Android without the Wireless debugging menu | Use a USB data cable and enable **USB debugging**. Unlock the device and approve the host's RSA prompt. `adb devices -l` then shows the USB serial. |
 | The agent is elsewhere or regular Wi-Fi is unavailable | Use the [bridge guide](remote.md) to put a private VPN over fixed internet, 4G/5G, or supported Bluetooth tethering. The phone talks to the local ADB host over USB or a trusted Wi-Fi network. |
 
-An ordinary Android app can open Developer options, but Android controls the debugging toggle and pairing approvals. The built-in tile provides the shortcut on supported phones. A phone companion could offer actions inside its own app over an authenticated connection, which is a separate capability from device-wide ADB. [Android protected settings permission](https://developer.android.com/reference/android/Manifest.permission#WRITE_SECURE_SETTINGS) · [Android Wireless ADB documentation](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi)
+Android controls debugging and pairing approvals. Use the [startup watcher](reconnect.md) to restore an existing host pairing, or [share one app without ADB](app-sharing.md) with the owner’s Accessibility and session approval. [Android protected settings permission](https://developer.android.com/reference/android/Manifest.permission#WRITE_SECURE_SETTINGS) · [Android Wireless ADB documentation](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi)
 
 ## 5. End or revoke access
 

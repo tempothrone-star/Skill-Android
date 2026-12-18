@@ -1,6 +1,6 @@
 ---
 name: android-adb
-description: Set up, reconnect, and operate your Android device with ADB. Use for UI automation, app and file tasks, screenshots, wireless or USB debugging, and the Agent Activity companion APK.
+description: Set up, reconnect, and operate your Android device with ADB or the approved Agent Activity app-sharing mode. Use for Android UI automation, debugging, and ADB recovery after a host restart.
 ---
 
 # Android ADB
@@ -17,13 +17,15 @@ Read [device guardrails](references/guardrails.md) before the first device task.
 
 ## Use owner-approved remote sharing
 
+When the owner asks to keep ADB off, use [app sharing without ADB](references/app-sharing.md). Use Agent Activity 1.6 or later with a new invitation for one app and a timed on-phone approval. Inspect accessible control IDs and then use an exact owner-approved ID for taps. Screenshots, shell commands, files, and app installation require an authorized ADB path.
+
 For remote sharing from another network, read [verified SSH sharing](references/secure-sharing.md). Check the configured device alias and the independently confirmed bridge key. The owner chooses a timer and taps **Wait for connection**. Run `scripts/remote_bridge.py client --config OWNER_CONFIG pair`, give the owner the returned code and phone alias, and wait for them to confirm a match and approve the request in Agent Activity. Run `check` to verify before using `inspect`, `screenshot`, or approved exact-ID taps. On slow links, use `screenshot --max-width 720 --format jpeg`. On macOS or Linux, you can also enable `multiplex` in the client config and run `disconnect` when finished. The bridge owner can review requests with `remote_bridge.py audit`. Keep the proof file and returned screen data private. To revoke access immediately, stop sharing in Agent Activity. To remove future access, remove the client's restricted SSH key and close any active connection.
 
 When the owner wants a PC-hosted public relay, follow [internet sharing with a self-hosted SSH relay](references/internet-sharing.md). Verify separate relay and origin host keys. Both forwarding legs terminate on their assigned loopback ports. Android ADB stays local to the phone and bridge.
 
 ## Give the user the optional companion APK
 
-If the user asks for Agent Activity, its APK, or the on-phone activity indicator and needs the app, read [companion installation](references/companion.md). From the skill folder, run `python3 scripts/download_companion.py --out PATH/Agent-Activity.apk` with an existing writable folder that the file-delivery tool can access. This downloads the signed APK from the pinned GitHub Release and verifies its SHA-256. Give the user the verified APK as an attachment when available, and include the [direct GitHub download](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.5.0/Agent-Activity.apk). Ask the user to open and install it on the phone. They then open **Agent Activity**, turn on **Show activity indicator**, and allow notifications if prompted. If file delivery or the download fails, give the direct GitHub link and explain which step failed. The user can install the companion before ADB pairing.
+If the user asks for Agent Activity, its APK, or the on-phone activity indicator and needs the app, read [companion installation](references/companion.md). From the skill folder, run `python3 scripts/download_companion.py --out PATH/Agent-Activity.apk` with an existing writable folder that the file-delivery tool can access. This downloads the signed APK from the pinned GitHub Release and verifies its SHA-256. Give the user the verified APK as an attachment when available, and include the [direct GitHub download](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.6.0/Agent-Activity.apk). Ask the user to open and install it on the phone. They then open **Agent Activity**, turn on **Show activity indicator**, and allow notifications if prompted. If file delivery or the download fails, give the direct GitHub link and explain which step failed. The user can install the companion before ADB pairing.
 
 ## Set up
 
@@ -40,6 +42,8 @@ python3 scripts/android_adb.py resolve my-phone
 Enroll only the exact transport the user identified. The helper records the phone's reported hardware serial and, when visible, its `_adb-tls-connect._tcp` service. The resolver checks a known live transport first, then attempts one connection to that exact advertised service if available. Port changes normally require no fresh pairing while Android still trusts the host. An offline, unauthorized, or identity-mismatched transport is never returned. Use `resolve my-phone --serial "CURRENT_ADB_SERIAL"` after a manual connect or USB fallback to verify the new transport. After verification, enroll the same alias again if the saved service changed. An alias can only be re-enrolled for the same hardware serial.
 
 After the phone owner has opened Agent Activity 1.4 or later, `python3 scripts/android_adb.py companion-check my-phone` verifies it and updates the app’s connection status. The host reports readable debugging flags. Use the actual approved connection to verify reachability. Guide the phone owner to the app's Android Settings shortcuts when the OS needs them to expose Developer options, change a debug toggle, or approve access.
+
+When the user asks to reconnect after host restarts, use [wireless ADB startup recovery](references/reconnect.md). Verify `reconnect ALIAS` under the originally paired host account before installing a startup job for `reconnect ALIAS --watch`. The phone still needs to accept wireless debugging on a trusted network.
 
 ## Use the device
 

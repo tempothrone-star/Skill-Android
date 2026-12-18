@@ -25,9 +25,11 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.Switch;
 import android.widget.TextView;
+import java.io.InputStream;
 
 public final class SetupActivity extends Activity {
     private static final String ASKED = "notification_permission_asked";
+    private static final int SELECT_INVITATION = 2;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable updateStatus = this::render;
     private boolean resumed;
@@ -41,6 +43,9 @@ public final class SetupActivity extends Activity {
     private TextView remoteStatus;
     private Button remoteReview;
     private TextView adbStatus;
+    private TextView appBridgeStatus;
+    private Button appBridgeSettings;
+    private Button appBridgeInvite;
     private ScreenStatus displayed;
     private ObjectAnimator pulse;
 
@@ -95,12 +100,16 @@ public final class SetupActivity extends Activity {
         remoteSharing = findViewById(R.id.remote_sharing);
         remoteStatus = findViewById(R.id.remote_status);
         remoteReview = findViewById(R.id.remote_review);
+        appBridgeStatus = findViewById(R.id.app_bridge_status);
+        appBridgeSettings = findViewById(R.id.app_bridge_settings);
+        appBridgeInvite = findViewById(R.id.app_bridge_invite);
         remoteSharing.setFilterTouchesWhenObscured(true);
         adbStatus = findViewById(R.id.adb_status);
         enabled.setOnClickListener(view -> {
             Indicator.preferences(this).edit().putBoolean(Indicator.ENABLED, enabled.isChecked()).apply();
             if (!enabled.isChecked()) {
                 RemoteAccess.stop(this);
+                AppBridgeService.stop();
                 Indicator.clearAll(this);
             } else if (canAskForPermission() && !Indicator.preferences(this).getBoolean(ASKED, false)) {
                 openNotificationPermission();
@@ -124,9 +133,19 @@ public final class SetupActivity extends Activity {
                 return;
             }
             remoteSharing.setChecked(false);
+            AppBridgeService.stop();
             chooseRemoteDuration();
         });
         remoteReview.setOnClickListener(view -> reviewRemoteRequest());
+        appBridgeSettings.setOnClickListener(view -> openSystemPage(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        appBridgeInvite.setOnClickListener(view -> {
+            if (AppBridgeService.active()) {
+                AppBridgeService.stop();
+                render();
+            } else {
+                selectInvitation();
+            }
+        });
     }
 
     @Override
@@ -158,6 +177,22 @@ public final class SetupActivity extends Activity {
         CharSequence remoteText = remoteStatusText(canShare);
         if (!remoteStatus.getText().equals(remoteText)) {
             remoteStatus.setText(remoteText);
+        }
+        boolean appMode = AppBridgeService.available();
+        boolean appActive = AppBridgeService.active();
+        if (!canShare && appActive) {
+            AppBridgeService.stop();
+            appActive = false;
+        }
+        appBridgeSettings.setVisibility(Build.VERSION.SDK_INT >= 24 && !appMode ? View.VISIBLE : View.GONE);
+        appBridgeInvite.setVisibility(appMode ? View.VISIBLE : View.GONE);
+        appBridgeInvite.setEnabled(canShare);
+        appBridgeInvite.setText(appActive ? R.string.app_bridge_stop : R.string.app_bridge_invite);
+        int appStatus = Build.VERSION.SDK_INT < 24 ? R.string.app_bridge_version
+                : !appMode ? R.string.app_bridge_needs_service
+                : !canShare ? R.string.app_bridge_requirements : AppBridgeService.status();
+        if (!appBridgeStatus.getText().equals(getText(appStatus))) {
+            appBridgeStatus.setText(appStatus);
         }
         if (current != displayed) {
             status.setText(current.title);
@@ -208,6 +243,7 @@ public final class SetupActivity extends Activity {
     private void chooseRemoteDuration() {
         EditText input = new EditText(this);
         input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setSelectAllOnFocus(true);
         input.setHint(R.string.remote_duration_hint);
         input.setText(Integer.toString(RemoteAccess.minutes()));
         input.selectAll();
@@ -257,6 +293,56 @@ public final class SetupActivity extends Activity {
                     render();
                 }).show();
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
+    }
+
+    private void selectInvitation() {
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), SELECT_INVITATION);
+        } catch (ActivityNotFoundException unavailable) {
+            invalidInvitation();
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == SELECT_INVITATION && result == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            new Thread(() -> {
+                try (InputStream input = getContentResolver().openInputStream(uri)) {
+                    AppInvitation invitation = AppInvitation.read(input);
+                    runOnUiThread(() -> reviewInvitation(invitation));
+                } catch (Exception unavailable) {
+                    runOnUiThread(this::invalidInvitation);
+                }
+            }, "read-app-invitation").start();
+        }
+    }
+
+    private void invalidInvitation() {
+        if (!isFinishing() && !isDestroyed()) {
+            new AlertDialog.Builder(this).setMessage(R.string.app_bridge_invalid_invitation)
+                    .setPositiveButton(android.R.string.ok, null).show();
+        }
+    }
+
+    private void reviewInvitation(AppInvitation invitation) {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        String scope = invitation.tapIds.isEmpty() ? getString(R.string.app_bridge_view_only)
+                : getString(R.string.app_bridge_tap_scope, android.text.TextUtils.join("\n", invitation.tapIds));
+        String detail = getString(R.string.app_bridge_review_detail, invitation.alias, invitation.host + "  ·  " + invitation.port,
+                invitation.code, invitation.minutes, invitation.packageName, scope);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.app_bridge_review).setMessage(detail)
+                .setPositiveButton(R.string.remote_verify_allow, (window, which) -> {
+                    RemoteAccess.stop(this);
+                    AppBridgeService.start(invitation);
+                    render();
+                }).setNegativeButton(R.string.remote_verify_deny, null).show();
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setTextColor(statusColor(R.color.hero_end));
+        dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setTextColor(statusColor(R.color.hero_end));
     }
 
 

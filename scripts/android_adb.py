@@ -3,12 +3,14 @@
 
 import argparse
 from contextlib import closing
+import ipaddress
 import json
 import os
 from pathlib import Path
 import re
 import sqlite3
 import subprocess
+import sys
 import time
 
 from device_actions import automation_indicator, companion_status, inspect_screen, tap_element
@@ -18,6 +20,10 @@ from troubleshooter import troubleshoot
 
 SERVICE_TYPE = "_adb-tls-connect._tcp"
 SERVICE_SUFFIX = "." + SERVICE_TYPE
+
+
+class DeviceIdentityError(AdbError):
+    pass
 
 
 def live_transports(binary):
@@ -112,8 +118,58 @@ def resolve_transport(binary, device, explicit_serial):
                        "or connect USB and resolve with --serial using the resulting serial.")
     serial, transport_id = found
     if hardware_serial(binary, transport_id) != device["hardware_serial"]:
-        raise AdbError("The live transport reports a different device. Check the selected phone.")
+        raise DeviceIdentityError("The live transport reports a different device. Check the selected phone.")
     return {"alias": device["alias"], "adb_serial": serial, "transport_id": transport_id}
+
+
+def local_endpoint(serial):
+    host, separator, port = serial.rpartition(":")
+    if not separator or not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535:
+        return None
+    try:
+        address = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return None
+    networks = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+    return serial if any(address in ipaddress.ip_network(network) for network in networks) else None
+
+
+def reconnect(binary, device, endpoint):
+    if endpoint and not pick_transport(live_transports(binary), device["service"], device["adb_serial"]):
+        try:
+            advertised = device["service"] and advertised_services(binary).get(device["service"])
+        except AdbError:
+            advertised = False
+        if not advertised:
+            adb(binary, "connect", endpoint)
+    return resolve_transport(binary, device, None)
+
+
+def restore_wireless(binary, database, args):
+    previous = None
+    while True:
+        device = database.execute("SELECT * FROM devices WHERE alias = ?", (args.alias,)).fetchone()
+        if device is None:
+            raise AdbError("Unknown alias. Connect and enroll the phone first.")
+        endpoint = local_endpoint(device["adb_serial"])
+        if not device["service"] and not endpoint:
+            raise AdbError("Enroll a paired mDNS service or the phone's exact private Wi-Fi endpoint first.")
+        try:
+            result = reconnect(binary, device, endpoint)
+        except AdbError as error:
+            if not args.watch or isinstance(error, DeviceIdentityError):
+                raise
+            status = str(error)
+            if status != previous:
+                print(f"{args.alias}: {status}", file=sys.stderr, flush=True)
+            previous = status
+        else:
+            if not args.watch:
+                return result
+            if previous != result:
+                print(json.dumps(result), flush=True)
+            previous = result
+        time.sleep(30)
 
 
 def screenshot(binary, target, path):
@@ -162,6 +218,8 @@ def run(args, database):
     binary = find_adb(args.adb)
     if not binary:
         raise AdbError("ADB was not found. Use doctor or pass --adb PATH.")
+    if args.command == "reconnect":
+        return restore_wireless(binary, database, args)
     if args.command in {"resolve", "screenshot", "inspect", "tap-node", "indicator", "companion-check"}:
         device = database.execute("SELECT * FROM devices WHERE alias = ?", (args.alias,)).fetchone()
         if device is None:
@@ -242,6 +300,9 @@ def main():
     resolve = commands.add_parser("resolve", help="Reconnect and verify a recorded device")
     resolve.add_argument("alias")
     resolve.add_argument("--serial", help="Exact serial of a manually connected transport")
+    restore = commands.add_parser("reconnect", help="Restore an enrolled, still-authorized wireless ADB connection")
+    restore.add_argument("alias")
+    restore.add_argument("--watch", action="store_true", help="Keep trying the enrolled connection every 30 seconds")
     image = commands.add_parser("screenshot", help="Save a verified device's screen as a local PNG")
     image.add_argument("alias")
     image.add_argument("path", type=Path, help="New PNG file to create")
@@ -299,6 +360,8 @@ def main():
         else:
             with closing(open_registry(host_path(args.state_dir))) as database:
                 result = run(args, database)
+    except KeyboardInterrupt:
+        return
     except (AdbError, OSError, sqlite3.Error) as error:
         parser.exit(1, f"android-adb: {error}\n")
     print(json.dumps(result))

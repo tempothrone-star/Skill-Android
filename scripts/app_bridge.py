@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Run a timed, owner-approved Agent Activity session without ADB."""
+
+import argparse
+import hashlib
+import ipaddress
+import json
+import re
+import secrets
+import shutil
+import socket
+import ssl
+import struct
+import subprocess
+import time
+from pathlib import Path
+
+from remote_bridge import ALIAS, COMPANION, PACKAGE, RESOURCE
+
+
+MAX_FRAME = 65536
+INVITE_WAIT = 600
+
+
+def read_exact(sock, size, deadline):
+    data = bytearray()
+    while len(data) < size:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise socket.timeout("The app bridge frame timed out.")
+        sock.settimeout(remaining)
+        chunk = sock.recv(size - len(data))
+        if not chunk:
+            raise EOFError("The connection closed.")
+        data.extend(chunk)
+    return data
+
+
+def receive(sock):
+    timeout = sock.gettimeout()
+    deadline = time.monotonic() + (5 if timeout is None else timeout)
+    try:
+        size, = struct.unpack("!I", read_exact(sock, 4, deadline))
+        if not 1 <= size <= MAX_FRAME:
+            raise ValueError("Invalid app bridge message size.")
+        value = json.loads(read_exact(sock, size, deadline))
+    finally:
+        sock.settimeout(timeout)
+    if not isinstance(value, dict):
+        raise ValueError("Expected an app bridge object.")
+    return value
+
+
+def send(sock, value):
+    data = json.dumps(value, ensure_ascii=True).encode("ascii")
+    if len(data) > MAX_FRAME:
+        raise ValueError("App bridge message exceeds the limit.")
+    sock.sendall(struct.pack("!I", len(data)) + data)
+
+
+def listener(host, port):
+    address = ipaddress.ip_address(host)
+    server = socket.socket(socket.AF_INET6 if address.version == 6 else socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        server.bind((str(address), port))
+        server.listen(4)
+    except OSError:
+        server.close()
+        raise
+    return server
+
+
+def make_certificate(directory):
+    openssl = shutil.which("openssl")
+    if not openssl:
+        raise ValueError("Install OpenSSL and add its openssl command to PATH.")
+    key, cert = directory / "key.pem", directory / "cert.pem"
+    subprocess.run([openssl, "req", "-x509", "-newkey", "rsa:2048", "-sha256", "-days", "1", "-nodes",
+                    "-subj", "/CN=Agent Activity", "-keyout", str(key), "-out", str(cert)],
+                   check=True, timeout=20, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    key.chmod(0o600)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(cert, key)
+    fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text(encoding="ascii"))).hexdigest()
+    return context, fingerprint
+
+
+def wait_for_phone(server, tls, ticket):
+    deadline = time.monotonic() + INVITE_WAIT
+    while time.monotonic() < deadline:
+        server.settimeout(max(0.1, deadline - time.monotonic()))
+        conn, _ = server.accept()
+        phone = None
+        try:
+            conn.settimeout(min(4, max(0.1, deadline - time.monotonic())))
+            phone = tls.wrap_socket(conn, server_side=True)
+            phone.settimeout(min(4, max(0.1, deadline - time.monotonic())))
+            hello = receive(phone)
+            token = hello.get("ticket", "")
+            if (time.monotonic() < deadline and hello.get("version") == 1 and isinstance(token, str)
+                    and token.isascii() and secrets.compare_digest(token, ticket)):
+                send(phone, {"ready": True})
+                return phone
+        except (OSError, EOFError, ValueError):
+            pass
+        if phone is not None:
+            phone.close()
+        conn.close()
+    raise ValueError("The invitation expired before the phone joined.")
+
+
+def relay_commands(control, phone, secret, ids, deadline):
+    while time.monotonic() < deadline:
+        control.settimeout(max(0.1, deadline - time.monotonic()))
+        try:
+            conn, _ = control.accept()
+        except socket.timeout:
+            return
+        with conn:
+            conn.settimeout(min(3, max(0.1, deadline - time.monotonic())))
+            try:
+                request = receive(conn)
+                given = request.get("secret", "")
+                if not isinstance(given, str) or not given.isascii() or not secrets.compare_digest(secret, given):
+                    continue
+                action = request.get("action")
+                target = request.get("id")
+                if action not in ("check", "inspect", "tap", "stop") or (action == "tap" and target not in ids):
+                    send(conn, {"error": "The phone owner did not approve that control."})
+                    continue
+            except (OSError, EOFError, ValueError):
+                continue
+            if time.monotonic() >= deadline:
+                return
+            try:
+                phone.settimeout(min(5, max(0.1, deadline - time.monotonic())))
+                send(phone, {"action": action, "id": target})
+                reply = receive(phone)
+            except (OSError, EOFError, ValueError):
+                send(conn, {"error": "The phone ended the session. Check its state before retrying an action."})
+                return
+            try:
+                send(conn, reply)
+            except OSError:
+                pass  # A disconnected local client must check the outcome before retrying.
+            if action == "stop":
+                return
+
+
+def serve(args):
+    host = args.host or args.bind
+    if not re.fullmatch(r"[a-zA-Z0-9.:%-]{1,253}", host):
+        raise ValueError("Use a DNS name or a literal IP address for the phone endpoint.")
+    if not ALIAS.fullmatch(args.alias) or not PACKAGE.fullmatch(args.package) or args.package == COMPANION:
+        raise ValueError("Use a device alias and an approved app package.")
+    ids = list(dict.fromkeys(args.tap_id))
+    if len(ids) > 16 or any(not RESOURCE.fullmatch(i) or not i.startswith(args.package + ":id/") or len(i) > 250 for i in ids):
+        raise ValueError("Provide up to 16 exact resource IDs from the approved app.")
+    directory = args.state_dir.expanduser().absolute()
+    directory.mkdir(mode=0o700)
+    invitation = directory / "invitation.json"
+    controller = directory / "controller.json"
+    try:
+        tls, fingerprint = make_certificate(directory)
+        ticket, secret = secrets.token_hex(32), secrets.token_hex(32)
+        with listener(args.bind, args.port) as endpoint, listener("127.0.0.1", 0) as control:
+            invite_data = json.dumps({"version": 1, "host": host, "port": endpoint.getsockname()[1],
+                                      "fingerprint": fingerprint, "ticket": ticket, "alias": args.alias,
+                                      "package": args.package, "ids": ids, "minutes": args.minutes}).encode("ascii")
+            invitation.write_bytes(invite_data)
+            invitation.chmod(0o600)
+            controller.write_text(json.dumps({"port": control.getsockname()[1], "secret": secret}), encoding="ascii")
+            controller.chmod(0o600)
+            code = hashlib.sha256(invite_data).hexdigest()[:8].upper()
+            print(json.dumps({"invite": str(invitation), "verification_code": code, "alias": args.alias}), flush=True)
+            with wait_for_phone(endpoint, tls, ticket) as phone:
+                endpoint.close()
+                invitation.unlink(missing_ok=True)
+                print(json.dumps({"connected": True, "alias": args.alias}), flush=True)
+                relay_commands(control, phone, secret, ids, time.monotonic() + args.minutes * 60)
+    finally:
+        for name in ("controller.json", "invitation.json", "key.pem", "cert.pem"):
+            (directory / name).unlink(missing_ok=True)
+
+
+def client(args):
+    try:
+        state = json.loads((args.state_dir.expanduser() / "controller.json").read_text(encoding="ascii"))
+    except FileNotFoundError as error:
+        raise ValueError("No active app-sharing session. Start a new invitation and approve it on the phone.") from error
+    with socket.create_connection(("127.0.0.1", state["port"]), timeout=10) as conn:
+        send(conn, {"secret": state["secret"], "action": args.action, "id": args.id})
+        response = receive(conn)
+    if "error" in response:
+        raise ValueError(response["error"])
+    print(json.dumps(response))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="mode", required=True)
+    server = commands.add_parser("serve", help="Create a private invitation for one phone and start listening")
+    server.add_argument("--state-dir", required=True, type=Path, help="New private per-session directory")
+    server.add_argument("--bind", default="127.0.0.1", help="The local interface address to listen on")
+    server.add_argument("--host", help="The DNS name or IP the phone will use")
+    server.add_argument("--port", type=int, default=9443)
+    server.add_argument("--alias", required=True)
+    server.add_argument("--package", required=True, help="The one app package to share")
+    server.add_argument("--tap-id", action="append", default=[], help="One exact approved resource ID, repeatable")
+    server.add_argument("--minutes", type=int, choices=range(1, 61), default=5, metavar="1–60")
+    remote = commands.add_parser("client", help="Use an approved connection from this host account")
+    remote.add_argument("--state-dir", required=True, type=Path)
+    remote.add_argument("action", choices=("check", "inspect", "tap", "stop"))
+    remote.add_argument("--id", help="The exact approved resource ID for tap")
+    args = parser.parse_args()
+    try:
+        if args.mode == "serve":
+            if not 0 <= args.port <= 65535:
+                raise ValueError("Use a port from 0 through 65535.")
+            serve(args)
+        else:
+            if (args.action == "tap") != (args.id is not None):
+                raise ValueError("Supply --id only for a tap.")
+            client(args)
+    except KeyboardInterrupt:
+        return
+    except (EOFError, OSError, ValueError, subprocess.SubprocessError) as error:
+        parser.exit(1, f"app bridge: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

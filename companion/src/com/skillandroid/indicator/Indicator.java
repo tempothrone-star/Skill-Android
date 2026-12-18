@@ -73,6 +73,17 @@ final class Indicator {
         return status;
     }
 
+    static boolean posted(Context context, String tag) {
+        if (Build.VERSION.SDK_INT >= 23) {
+            for (StatusBarNotification notification : manager(context).getActiveNotifications()) {
+                if (notification.getId() == NOTIFICATION_ID && tag.equals(notification.getTag())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static Status legacyStatus() {
         long now = SystemClock.elapsedRealtime();
         Status state = Status.IDLE;

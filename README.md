@@ -1,6 +1,6 @@
 # Android ADB for Hermes and OpenClaw
 
-One skill for pairing, reconnecting, and operating authorized Android devices. It includes UI inspection, screen-aware guardrails for taps, Platform-Tools diagnostics, portable screenshots, and a private bridge for 4G/5G or Bluetooth-tethered locations.
+One skill for pairing, reconnecting, and operating authorized Android devices. Use ADB for debugging and file tasks, or use Agent Activity to share one app without enabling ADB.
 
 ## Install
 
@@ -20,9 +20,10 @@ Copy this prompt into the Hermes chat that should use the skill.
 Install the complete android-adb skill from https://github.com/tempothrone-star/Skill-Android.git for my active Hermes Agent profile.
 
 1. Find the active profile's skills directory. Use its HERMES_HOME when configured. For the default profile, use ~/.hermes/skills. Clone the project into the android-adb directory there, keeping SKILL.md, scripts, references, and companion together. For a clean existing checkout of this repository, update with git pull --ff-only. If I have a manual install or local edits, stage the fresh copy and keep a dated backup outside the scanned skills directory before replacing it.
-2. Use skill_view(name="android-adb") to verify Hermes loads the intended copy and can see references, scripts/android_adb.py, and scripts/download_companion.py. If the command is missing from the current session, tell me to run /reload skills. The command to use afterward is /android-adb.
+2. Use skill_view(name="android-adb") to verify Hermes loads the intended copy and can see references, scripts/android_adb.py, scripts/app_bridge.py, and scripts/download_companion.py. If the command is missing from the current session, tell me to run /reload skills. The command to use afterward is /android-adb.
 3. Use the installed skill's download_companion.py helper to fetch and verify the signed Agent Activity APK from GitHub Releases. Send me the verified file when this chat supports attachments, and include the direct release download. Tell me to open the APK on my phone, then open Agent Activity, enable Show activity indicator, and allow notifications if asked.
 4. When I ask to connect a phone, run the skill's doctor on the computer that can reach it and use troubleshoot for unclear failures. Guide me through Android's Wireless debugging pairing or USB approval on the phone. Use a private ADB bridge when the Hermes terminal cannot reach the phone directly, and follow the skill's device guardrails for automation.
+5. If I ask to keep ADB off, use references/app-sharing.md and help me approve an app-sharing invitation in Agent Activity. If I ask to restore wireless ADB after the PC restarts, use references/reconnect.md under the already-paired host account.
 
 Report the installed path, whether Hermes loaded the skill, and whether the APK download was verified.
 ```
@@ -37,7 +38,7 @@ On Windows PowerShell, use `"$HOME/.hermes/skills/android-adb"` or the equivalen
 
 Start with `/android-adb help me set up my phone`. Follow the phone's authorization prompts in person. Existing paired hosts generally reconnect without a new pairing code when Android debugging stays available.
 
-For an on-phone activity notification while an agent works, ask `/android-adb send me the Agent Activity APK` or [download the signed APK from GitHub](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.5.0/Agent-Activity.apk). The same APK installs on Android 5.0 and later. Open Agent Activity for version-specific setup, Settings shortcuts, and a comparison of what works before and after ADB authorization. [Companion setup guide](references/companion.md) · [Android task guide](references/automation.md)
+For on-phone setup and activity notifications, ask `/android-adb send me the Agent Activity APK` or [download the signed APK from GitHub](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.6.0/Agent-Activity.apk). The same APK installs on Android 5.0 and later. App sharing without ADB requires Android 7 or later. [Companion setup guide](references/companion.md) · [Android task guide](references/automation.md)
 
 ## Host commands
 
@@ -50,6 +51,7 @@ python3 scripts/android_adb.py troubleshoot --mode wifi --alias my-phone
 python3 scripts/android_adb.py setup-sdk
 python3 scripts/android_adb.py enroll my-phone "EXACT_SERIAL_FROM_ADB_DEVICES"
 python3 scripts/android_adb.py resolve my-phone
+python3 scripts/android_adb.py reconnect my-phone --watch
 python3 scripts/android_adb.py companion-check my-phone
 python3 scripts/android_adb.py inspect my-phone
 python3 scripts/android_adb.py tap-node my-phone --label "Exact label"
@@ -66,7 +68,11 @@ python3 scripts/download_companion.py --out Agent-Activity.apk
 
 Run the hardware-free test suite with `python3 -m unittest discover -s tests`.
 
+To run the watcher after a PC restart, follow the [startup instructions for Linux, macOS, or Windows](references/reconnect.md). Use the original paired host account and the same enrolled device.
+
 ## Share a phone remotely
+
+For approved UI navigation with the cable unplugged and ADB off, use [app sharing without ADB](references/app-sharing.md). The phone owner opens an encrypted invitation for one app and approves a timed session.
 
 Use the [verified SSH bridge setup](references/secure-sharing.md) to reach one enrolled phone across networks. The phone owner authorizes a short sharing window in Agent Activity. The bridge accepts authenticated, scoped commands and uses the existing local ADB connection to the phone.
 

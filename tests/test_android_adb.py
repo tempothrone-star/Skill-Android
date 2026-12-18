@@ -35,6 +35,9 @@ class FakeAdb:
         if args == ("connect", SERVICE):
             self.transports[SERVICE] = (7, "device", "MYPHONE")
             return f"connected to {SERVICE}"
+        if args == ("connect", OLD_ENDPOINT):
+            self.transports[OLD_ENDPOINT] = (8, "device", "MYPHONE")
+            return f"connected to {OLD_ENDPOINT}"
         if args[0] == "-t" and args[2:] == ("shell", "getprop", "ro.serialno"):
             return next(row[2] for row in self.transports.values() if row[0] == int(args[1]))
         raise AssertionError(args)
@@ -83,6 +86,25 @@ class RegistryTests(TestCase):
         with self.assertRaisesRegex(android.AdbError, "multiple endpoints"):
             self.invoke("resolve")
         self.assertFalse(any(call[0] == "connect" for call in self.adb.calls))
+
+    def test_startup_reconnect_uses_only_the_saved_legacy_endpoint(self):
+        self.adb.services = ""
+        self.invoke("enroll", OLD_ENDPOINT)
+        self.adb.transports.clear()  # The new ADB server has no connected transports yet.
+        result = self.invoke("reconnect", watch=False)
+        self.assertEqual(result["transport_id"], 8)
+        self.assertEqual([call for call in self.adb.calls if call[0] == "connect"], [("connect", OLD_ENDPOINT)])
+
+    def test_startup_watch_stops_on_an_identity_mismatch(self):
+        self.invoke("enroll", OLD_ENDPOINT)
+        self.adb.transports[OLD_ENDPOINT] = (1, "device", "OTHER")
+        with self.assertRaises(android.DeviceIdentityError):
+            self.invoke("reconnect", watch=True)
+
+    def test_unrecognized_or_public_endpoints_are_ineligible_for_startup(self):
+        for address in ("8.8.8.8:5555", "example.test:5555", "192.168.1.23:70000", "USB-SERIAL"):
+            with self.subTest(address=address):
+                self.assertIsNone(android.local_endpoint(address))
 
     def test_usb_fallback_checks_identity_and_preserves_saved_service(self):
         self.invoke("enroll", OLD_ENDPOINT)
