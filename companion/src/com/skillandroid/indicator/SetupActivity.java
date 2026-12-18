@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -34,6 +35,10 @@ public final class SetupActivity extends Activity {
             });
         }
         Indicator.createChannel(this);
+        if (Build.VERSION.SDK_INT < 30) {
+            ((TextView) findViewById(R.id.pairing_help)).setText(R.string.pairing_help_legacy);
+            ((TextView) findViewById(R.id.developer_options_help)).setText(R.string.developer_options_help_legacy);
+        }
         enabled = findViewById(R.id.activity_enabled);
         status = findViewById(R.id.status);
         permission = findViewById(R.id.permission);
@@ -41,7 +46,7 @@ public final class SetupActivity extends Activity {
         enabled.setOnClickListener(view -> {
             Indicator.preferences(this).edit().putBoolean(Indicator.ENABLED, enabled.isChecked()).apply();
             if (!enabled.isChecked()) {
-                Indicator.manager(this).cancelAll();
+                Indicator.clearAll(this);
             }
             render();
         });
@@ -84,10 +89,18 @@ public final class SetupActivity extends Activity {
             requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 1);
             return;
         }
-        Intent settings = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())
-                .putExtra(Settings.EXTRA_CHANNEL_ID, Indicator.CHANNEL);
-        startActivity(settings);
+        if (Build.VERSION.SDK_INT >= 26) {
+            try {
+                startActivity(new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, Indicator.CHANNEL));
+                return;
+            } catch (ActivityNotFoundException unavailable) {
+                // Fall back to application settings on devices without a channel settings page.
+            }
+        }
+        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", getPackageName(), null)));
     }
 
     @Override

@@ -12,8 +12,10 @@
     <string name="preview">Preview indicator</string>
     <string name="pairing_title">Connect this phone</string>
     <string name="pairing_help">In Developer options, turn on Wireless debugging. On a trusted network, choose Pair device with pairing code and enter the code at the ADB computer. For a cable connection, turn on USB debugging and approve the computer on this phone.</string>
+    <string name="pairing_help_legacy">In Developer options, turn on USB debugging, connect a data cable, and approve your computer on this phone. The indicator also works over an already configured ADB connection on your trusted local network.</string>
     <string name="developer_options">Open Developer options</string>
     <string name="developer_options_help">If Developer options is missing, tap Build number seven times in Settings. You can then add the Wireless debugging tile in Quick Settings.</string>
+    <string name="developer_options_help_legacy">If Developer options is missing, tap Build number seven times in Settings. Some manufacturers use the OS version instead.</string>
     <string name="channel_name">Agent automation</string>
     <string name="active_title">Agent is working on this phone</string>
     <string name="active_summary">An Android task is in progress.</string>

@@ -11,7 +11,7 @@ import zipfile
 
 
 SOURCE = Path(__file__).resolve().parent
-MIN_API = "26"
+MIN_API = "24"
 TARGET_API = "36"
 
 

@@ -29,11 +29,11 @@
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="28dp" android:text="@string/pairing_title" android:textColor="#13312C"
             android:textSize="20sp" android:fontFamily="sans-serif-medium" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        <TextView android:id="@+id/pairing_help" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="8dp" android:text="@string/pairing_help" android:textColor="#355B52" android:textSize="15sp" />
         <Button android:id="@+id/developer_options" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_marginTop="8dp" android:text="@string/developer_options" android:textAllCaps="false" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        <TextView android:id="@+id/developer_options_help" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="4dp" android:text="@string/developer_options_help" android:textColor="#355B52" android:textSize="14sp" />
     </LinearLayout>
 </ScrollView>

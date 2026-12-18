@@ -1,6 +1,6 @@
 # Build Agent Activity
 
-Agent Activity is a plain Android app with no external app libraries. It supports Android 8.0 and later. Install a JDK with `javac`, Python 3.9+, Android SDK Platform 36, and Build Tools 36.0.0. Set `ANDROID_HOME` or pass `--sdk` with the SDK directory.
+Agent Activity is a plain Android app with no external app libraries. It supports Android 7.0 and later. Install a JDK with `javac`, Python 3.9+, Android SDK Platform 36, and Build Tools 36.0.0. Set `ANDROID_HOME` or pass `--sdk` with the SDK directory.
 
 Build an unsigned APK for inspection or your existing signing process.
 

@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.os.Build;
 
 final class Indicator {
     static final String CHANNEL = "agent_activity";
@@ -27,23 +28,32 @@ final class Indicator {
     }
 
     static void createChannel(Context context) {
-        NotificationChannel channel = new NotificationChannel(
-                CHANNEL, context.getString(R.string.channel_name), NotificationManager.IMPORTANCE_LOW);
-        manager(context).createNotificationChannel(channel);
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel channel = new NotificationChannel(
+                    CHANNEL, context.getString(R.string.channel_name), NotificationManager.IMPORTANCE_LOW);
+            manager(context).createNotificationChannel(channel);
+        }
     }
 
     static boolean allowed(Context context) {
         NotificationManager notifications = manager(context);
+        if (!notifications.areNotificationsEnabled()) {
+            return false;
+        }
+        if (Build.VERSION.SDK_INT < 26) {
+            return true;
+        }
         NotificationChannel channel = notifications.getNotificationChannel(CHANNEL);
-        return notifications.areNotificationsEnabled() && channel != null
-                && channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
+        return channel != null && channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
     }
 
     static void show(Context context, String session, boolean preview) {
         Intent openSetup = new Intent(context, SetupActivity.class);
         PendingIntent open = PendingIntent.getActivity(context, 0, openSetup,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification notice = new Notification.Builder(context, CHANNEL)
+        Notification.Builder notice = (Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(context, CHANNEL)
+                : legacyNotice(context))
                 .setSmallIcon(R.drawable.ic_activity)
                 .setColor(Color.rgb(8, 127, 115))
                 .setContentTitle(context.getString(preview ? R.string.preview_title : R.string.active_title))
@@ -54,13 +64,32 @@ final class Indicator {
                 .setProgress(0, 0, true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
-                .setOngoing(!preview)
-                .setTimeoutAfter(preview ? PREVIEW_TIMEOUT_MS : ACTIVITY_TIMEOUT_MS)
-                .build();
-        manager(context).notify(session, NOTIFICATION_ID, notice);
+                .setOngoing(!preview);
+        long timeout = preview ? PREVIEW_TIMEOUT_MS : ACTIVITY_TIMEOUT_MS;
+        if (Build.VERSION.SDK_INT >= 26) {
+            notice.setTimeoutAfter(timeout);
+        } else {
+            LegacyExpiryReceiver.schedule(context, session, timeout);
+        }
+        manager(context).notify(session, NOTIFICATION_ID, notice.build());
+    }
+
+    @SuppressWarnings("deprecation")
+    private static Notification.Builder legacyNotice(Context context) {
+        return new Notification.Builder(context).setPriority(Notification.PRIORITY_LOW);
     }
 
     static void clear(Context context, String session) {
         manager(context).cancel(session, NOTIFICATION_ID);
+        if (Build.VERSION.SDK_INT < 26) {
+            LegacyExpiryReceiver.cancel(context, session);
+        }
+    }
+
+    static void clearAll(Context context) {
+        manager(context).cancelAll();
+        if (Build.VERSION.SDK_INT < 26) {
+            LegacyExpiryReceiver.cancelAll(context);
+        }
     }
 }
