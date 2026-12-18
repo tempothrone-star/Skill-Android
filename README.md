@@ -69,3 +69,5 @@ Run the hardware-free test suite with `python3 -m unittest discover -s tests`.
 ## Share a phone remotely
 
 Use the [verified SSH bridge setup](references/secure-sharing.md) to reach one enrolled phone across networks. The phone owner authorizes a short sharing window in Agent Activity. The bridge accepts authenticated, scoped commands and uses the existing local ADB connection to the phone.
+
+For a public hostname with sign-in, see [internet sharing through Cloudflare Access](references/internet-sharing.md). A remote Wi-Fi PC can connect without a separate cellular uplink.

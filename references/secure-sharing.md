@@ -2,6 +2,8 @@
 
 Use this when Hermes or OpenClaw runs away from the phone. The phone owner authorizes a 15-minute window in **Agent Activity → Allow remote access**. One restricted OpenSSH key can reach one previously enrolled phone. The bridge uses the phone's existing Android ADB pairing or approved USB connection. The phone stays unlocked and awake, and Agent Activity shows a notification when the bridge reads or acts on the screen.
 
+For a public hostname that an authorized PC can reach over ordinary Wi-Fi, use the [Cloudflare Access tunnel setup](internet-sharing.md). The SSH client continues to pin the bridge's original host key through the tunnel.
+
 ```text
 Hermes or OpenClaw → private VPN + pinned SSH → nearby bridge → Android ADB → phone
 ```
