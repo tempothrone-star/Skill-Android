@@ -24,7 +24,7 @@ On Windows PowerShell, use `"$HOME/.hermes/skills/android-adb"` or the equivalen
 
 Start with `/android-adb help me set up my phone`. Follow the phone's authorization prompts in person. Existing paired hosts generally reconnect without a new pairing code when Android debugging stays available.
 
-For an on-phone activity notification while an agent works, install the optional **Agent Activity** companion. Its [setup guide](references/companion.md) explains the notice, automatic expiry, and phone-side switch. The [Android task guide](references/automation.md) covers app navigation, system settings, files, and app testing.
+For an on-phone activity notification while an agent works, ask `/android-adb send me the Agent Activity APK` or [download the signed APK from GitHub](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.1.0/Agent-Activity.apk). Open the file on Android and follow the installer prompts. The [companion setup guide](references/companion.md) covers the phone-side switch and automatic expiry. The [Android task guide](references/automation.md) covers app navigation, system settings, files, and app testing.
 
 ## Host commands
 
@@ -40,6 +40,7 @@ python3 scripts/android_adb.py inspect my-phone
 python3 scripts/android_adb.py tap-node my-phone --label "Exact label"
 python3 scripts/android_adb.py screenshot my-phone new-screen.png
 python3 scripts/android_adb.py bridge-check android-host
+python3 scripts/download_companion.py --out Agent-Activity.apk
 ```
 
 - **Windows, macOS and Linux.** Native use requires Python and a supported Platform-Tools binary for the host OS and CPU. Run SDK setup only if the SDK Manager is installed. The [setup guide](references/setup.md) covers official downloads, drivers, udev rules, WSL, and pairing fixes.

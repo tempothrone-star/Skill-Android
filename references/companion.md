@@ -4,7 +4,7 @@ The optional app guides the owner to Android's Developer options and shows a qui
 
 ## Install and turn on the indicator
 
-1. Use a trusted signed **Agent Activity** APK. Install it directly on Android 7.0 or later, or ask your agent to install it to your selected phone using `adb -t ID install Agent-Activity.apk`. See [build instructions](../companion/README.md) if you need to build your own APK.
+1. Ask your agent for the APK, or download the signed [Agent Activity 1.1 APK](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.1.0/Agent-Activity.apk) from the project's [GitHub Release](https://github.com/tempothrone-star/Skill-Android/releases/tag/v1.1.0). On Android 7.0 or later, open the downloaded file on the phone and follow Android's installer prompts. [Build instructions](../companion/README.md)
 2. Open **Agent Activity** on the phone. Switch on **Show activity indicator**, allow notifications when prompted, and select **Preview indicator** to see how it appears. Pair ADB separately in Android settings if you have not done so. **Open Developer options** in the companion is a shortcut to those settings.
 3. In Hermes or OpenClaw, say `/android-adb show activity on my-phone while you work` and specify the task. To check it directly, run the commands below on the paired ADB host, using `py -3` instead of `python3` on Windows.
 
@@ -15,6 +15,14 @@ python3 scripts/android_adb.py indicator my-phone stop --session TOKEN
 ```
 
 Use the `session` token printed by `start`. Separate tasks have separate tokens. Turn the switch off on the phone to clear all Agent Activity notifications and disable future ones. This controls the indicator. To end a task, cancel it in the agent or disconnect debugging in Android.
+
+## Handoff by Hermes or OpenClaw
+
+Run `python3 scripts/download_companion.py --out PATH/Agent-Activity.apk` from the skill folder. Replace `PATH` with a user-accessible artifact folder or a writable folder supported by the current chat's file-delivery tool. Use `py -3` or `python` on Windows. The helper takes the APK from the supported versioned GitHub Release and checks it against the digest pinned in the skill. It reuses an existing matching file. For a name collision with different content, choose a new filename.
+
+Attach the verified file to your reply when attachments are supported and always include the direct release download link. Ask the user to install it on their Android phone, open it, and enable the indicator. If a verified attachment is unavailable, give the direct link and explain the limitation. Use the signed APK handoff for the companion, leaving installation and opt-in to the phone owner.
+
+## Troubleshooting
 
 If the notification icon is hidden, check the notification shade and Android's channel settings for **Agent automation**. If the helper reports that the app did not respond, open it once and confirm it is installed under the current Android user. The component only accepts commands from a caller with Android's privileged `DUMP` permission, which the standard ADB shell holds. Some manufacturer or managed builds can limit shell behavior. The companion requires notification permission, uses no network permissions, and adds no automation privileges.
 

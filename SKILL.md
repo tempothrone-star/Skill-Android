@@ -1,6 +1,6 @@
 ---
 name: android-adb
-description: Set up, reconnect, and operate your Android device with ADB. Use for UI automation, app and file tasks, screenshots, wireless or USB debugging, and on-phone activity indicators.
+description: Set up, reconnect, and operate your Android device with ADB. Use for UI automation, app and file tasks, screenshots, wireless or USB debugging, and the Agent Activity companion APK.
 ---
 
 # Android ADB
@@ -12,6 +12,10 @@ Use Android's built-in debugging on a device the user owns or administers and ha
 - In Hermes, use `skill_view(name="android-adb")` to get `skill_dir` and use `terminal` on the ADB host.
 - In OpenClaw, use `{baseDir}` as the skill folder and `exec` on the approved Gateway or paired execution node that can reach the phone. Read the linked references with `read`. If the exec environment cannot see the installed folder, place the same skill on the selected ADB host and use its local path. Follow the host's existing exec approvals.
 - Use the skill directory as the command working directory. Use `python3` on Linux/macOS and `py -3` or `python` on Windows. On unsupported OSes and in cloud or container setups without local USB or Wi-Fi reachability, use a supported [ADB bridge host](references/remote.md).
+
+## Give the user the optional companion APK
+
+If the user asks for Agent Activity, its APK, or the on-phone activity indicator and needs the app, read [companion installation](references/companion.md). From the skill folder, run `python3 scripts/download_companion.py --out PATH/Agent-Activity.apk` with an existing writable folder that the file-delivery tool can access. This downloads the signed APK from the pinned GitHub Release and verifies its SHA-256. Give the user the verified APK as an attachment when available, and include the [direct GitHub download](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.1.0/Agent-Activity.apk). Ask the user to open and install it on the phone. They then open **Agent Activity**, turn on **Show activity indicator**, and allow notifications if prompted. If file delivery or the download fails, give the direct GitHub link and explain which step failed. The user can install the companion before ADB pairing.
 
 ## Set up
 
