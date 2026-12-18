@@ -4,8 +4,8 @@ The optional app guides the owner to Android's Developer options and shows a qui
 
 ## Install and turn on the indicator
 
-1. Ask your agent for the APK, or download the signed [Agent Activity 1.3 APK](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.3.0/Agent-Activity.apk) from the project's [GitHub Release](https://github.com/tempothrone-star/Skill-Android/releases/tag/v1.3.0). On Android 7.0 or later, open the downloaded file on the phone and follow Android's installer prompts. [Build instructions](../companion/README.md)
-2. Open **Agent Activity** on the phone. Switch on **Show activity indicator**, allow notifications when prompted, and select **Preview notification** to see how it appears. If you still need to pair ADB, choose **Open Android settings** and follow the Developer options directions in the app.
+1. Ask your agent for the APK, or download the signed [Agent Activity 1.4 APK](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.4.0/Agent-Activity.apk) from the project's [GitHub Release](https://github.com/tempothrone-star/Skill-Android/releases/tag/v1.4.0). The same APK installs on Android 5.0 and later. Open the downloaded file on the device and follow Android's installer prompts. [Build instructions](../companion/README.md)
+2. Open **Agent Activity**. The app selects the USB or Wi-Fi setup directions for the detected Android version and only offers supported features. Switch on **Show activity indicator**, follow the notification prompt if Android shows one, and select **Preview notification**. Choose **Open About this device** if Developer options is hidden. When Developer options is visible, open it from the app and use the USB or Wireless debugging switch. Android handles the system changes and trust prompts. [Android setup](https://developer.android.com/studio/debug/dev-options)
 3. In Hermes or OpenClaw, say `/android-adb show activity on my-phone while you work` and specify the task. To check it directly, run the commands below on the paired ADB host, using `py -3` instead of `python3` on Windows.
 
 ```sh
@@ -18,6 +18,12 @@ Use the `session` token printed by `start`. Separate tasks have separate tokens.
 
 For a remote agent, follow [verified SSH sharing](secure-sharing.md). The **Allow remote access** switch requires a separate confirmation on the phone and closes the sharing window when turned off.
 
+## Verify the phone's setup
+
+The app compares **Developer options off**, **Developer options on**, and **Debugging connected and approved**. Android redacts the Developer options status for ordinary apps. The app's verified badge appears only after an authorized ADB host reaches it and expires after 30 seconds. [Android Settings API](https://developer.android.com/reference/android/provider/Settings.Global#DEVELOPMENT_SETTINGS_ENABLED)
+
+Run `python3 scripts/android_adb.py companion-check my-phone` after enrollment. The host reports the debugging settings it can read on that device, and the phone shows **An authorized ADB host just verified this device**. `unavailable` means the device withheld a value or does not expose that setting. An active ADB transport is stronger evidence of reachability than a setting value alone.
+
 ## Handoff by Hermes or OpenClaw
 
 Run `python3 scripts/download_companion.py --out PATH/Agent-Activity.apk` from the skill folder. Replace `PATH` with a user-accessible artifact folder or a writable folder supported by the current chat's file-delivery tool. Use `py -3` or `python` on Windows. The helper takes the APK from the supported versioned GitHub Release and checks it against the digest pinned in the skill. It reuses an existing matching file. For a name collision with different content, choose a new filename.
@@ -28,6 +34,6 @@ Attach the verified file to your reply when attachments are supported and always
 
 If the notification icon is hidden, check the notification shade and Android's channel settings for **Agent automation**. If the helper reports that the app did not respond, open it once and confirm it is installed under the current Android user. The component only accepts commands from a caller with Android's privileged `DUMP` permission, which the standard ADB shell holds. Some manufacturer or managed builds can limit shell behavior. The companion requires notification permission, uses no network permissions, and adds no automation privileges.
 
-On Android 7.x, manage the app's notifications in Android settings. Expiry uses a local alarm because these versions do not have notification timeouts. Android can defer the alarm while the phone sleeps.
+On Android 5 through 7, expiry uses a local alarm. Android can defer it while the device sleeps. Manage app notifications in Android settings and use the preview to check visibility. On Android 5 and 6 the local indicator is available. Verified SSH sharing starts at Android 7, where the app can check notification delivery permission and lock state.
 
 [Android notification permission](https://developer.android.com/develop/ui/views/notifications/notification-permission) · [Android notification timeout](https://developer.android.com/reference/android/app/Notification.Builder#setTimeoutAfter(long))

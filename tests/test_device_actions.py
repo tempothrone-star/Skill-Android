@@ -112,6 +112,14 @@ class GuardrailTests(TestCase):
 
 
 class IndicatorTests(TestCase):
+    def test_companion_verification_reports_unreadable_flags_separately(self):
+        responses = ["Broadcast completed: result=1", "1", "0", actions.AdbError("unsupported")]
+        with mock.patch.object(actions, "adb", side_effect=responses) as adb:
+            state = actions.companion_status("adb", 3)
+        self.assertEqual(state, {"adb_connected": True, "companion_verified": True, "developer_options": "on",
+                                 "usb_debugging": "off", "wireless_debugging": "unavailable"})
+        self.assertIn("com.skillandroid.indicator.VERIFY_SETUP", adb.call_args_list[0].args)
+
     def test_matching_session_shows_refreshes_and_clears_with_targeted_broadcast(self):
         with mock.patch.object(actions, "adb", return_value="Broadcast completed: result=1") as adb:
             start = actions.automation_indicator("adb", 2, "start", None)

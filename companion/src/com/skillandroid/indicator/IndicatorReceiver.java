@@ -9,10 +9,16 @@ public final class IndicatorReceiver extends BroadcastReceiver {
     private static final String CLEAR = "com.skillandroid.indicator.CLEAR";
     private static final String REMOTE_CHECK = "com.skillandroid.indicator.REMOTE_CHECK";
     private static final String REMOTE_ACTIVITY = "com.skillandroid.indicator.REMOTE_ACTIVITY";
+    private static final String VERIFY_SETUP = "com.skillandroid.indicator.VERIFY_SETUP";
 
     @Override
     public void onReceive(Context context, Intent intent) {
         if (!isOrderedBroadcast()) {
+            return;
+        }
+        if (VERIFY_SETUP.equals(intent.getAction())) {
+            DeviceSetup.verifiedByAdb();
+            setResultCode(1);
             return;
         }
         if (REMOTE_CHECK.equals(intent.getAction()) || REMOTE_ACTIVITY.equals(intent.getAction())) {

@@ -122,7 +122,9 @@ def phone_access(binary, transport, activity=False):
     if code != 1:
         raise AdbError({3: "Enable Agent Activity notifications on the phone.",
                         4: "Open Agent Activity on the phone and authorize a new remote sharing window.",
-                        5: "Wake and unlock the phone in person."}.get(code, "Install and open Agent Activity 1.3 or later on the phone."))
+                        5: "Wake and unlock the phone in person.",
+                        6: "Verified remote sharing requires Android 7 or later. Use local authorized ADB on this device."}
+                       .get(code, "Install and open Agent Activity 1.3 or later on the phone."))
 
 
 def parse_request(stdin):

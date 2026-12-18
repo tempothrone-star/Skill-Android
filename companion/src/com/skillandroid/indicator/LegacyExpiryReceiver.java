@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.os.Build;
 import android.os.SystemClock;
 
 public final class LegacyExpiryReceiver extends BroadcastReceiver {
@@ -26,16 +27,20 @@ public final class LegacyExpiryReceiver extends BroadcastReceiver {
         deadlines(context).edit().putLong(session, deadline).apply();
         Intent intent = expiryIntent(context, session).putExtra(DEADLINE, deadline);
         PendingIntent alarm = PendingIntent.getBroadcast(context, 0, intent,
-                PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        context.getSystemService(AlarmManager.class)
-                .setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME, deadline, alarm);
+                PendingIntent.FLAG_CANCEL_CURRENT | Indicator.immutableFlag());
+        AlarmManager manager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (Build.VERSION.SDK_INT >= 23) {
+            manager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME, deadline, alarm);
+        } else {
+            manager.setExact(AlarmManager.ELAPSED_REALTIME, deadline, alarm);
+        }
     }
 
     static void cancel(Context context, String session) {
         PendingIntent alarm = PendingIntent.getBroadcast(context, 0, expiryIntent(context, session),
-                PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+                PendingIntent.FLAG_NO_CREATE | Indicator.immutableFlag());
         if (alarm != null) {
-            context.getSystemService(AlarmManager.class).cancel(alarm);
+            ((AlarmManager) context.getSystemService(Context.ALARM_SERVICE)).cancel(alarm);
             alarm.cancel();
         }
         deadlines(context).edit().remove(session).apply();

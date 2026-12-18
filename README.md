@@ -37,7 +37,7 @@ On Windows PowerShell, use `"$HOME/.hermes/skills/android-adb"` or the equivalen
 
 Start with `/android-adb help me set up my phone`. Follow the phone's authorization prompts in person. Existing paired hosts generally reconnect without a new pairing code when Android debugging stays available.
 
-For an on-phone activity notification while an agent works, ask `/android-adb send me the Agent Activity APK` or [download the signed APK from GitHub](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.3.0/Agent-Activity.apk). Open the file on Android and follow the installer prompts. The [companion setup guide](references/companion.md) covers the phone-side switch and automatic expiry. The [Android task guide](references/automation.md) covers app navigation, system settings, files, and app testing.
+For an on-phone activity notification while an agent works, ask `/android-adb send me the Agent Activity APK` or [download the signed APK from GitHub](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.4.0/Agent-Activity.apk). The same APK installs on Android 5.0 and later. Open Agent Activity for version-specific setup, Settings shortcuts, and a comparison of what works before and after ADB authorization. [Companion setup guide](references/companion.md) · [Android task guide](references/automation.md)
 
 ## Host commands
 
@@ -50,6 +50,7 @@ python3 scripts/android_adb.py troubleshoot --mode wifi --alias my-phone
 python3 scripts/android_adb.py setup-sdk
 python3 scripts/android_adb.py enroll my-phone "EXACT_SERIAL_FROM_ADB_DEVICES"
 python3 scripts/android_adb.py resolve my-phone
+python3 scripts/android_adb.py companion-check my-phone
 python3 scripts/android_adb.py inspect my-phone
 python3 scripts/android_adb.py tap-node my-phone --label "Exact label"
 python3 scripts/android_adb.py tap-node my-phone --label "Send" --review

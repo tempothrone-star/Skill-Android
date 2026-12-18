@@ -21,7 +21,7 @@ For remote sharing from another network, read [verified SSH sharing](references/
 
 ## Give the user the optional companion APK
 
-If the user asks for Agent Activity, its APK, or the on-phone activity indicator and needs the app, read [companion installation](references/companion.md). From the skill folder, run `python3 scripts/download_companion.py --out PATH/Agent-Activity.apk` with an existing writable folder that the file-delivery tool can access. This downloads the signed APK from the pinned GitHub Release and verifies its SHA-256. Give the user the verified APK as an attachment when available, and include the [direct GitHub download](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.3.0/Agent-Activity.apk). Ask the user to open and install it on the phone. They then open **Agent Activity**, turn on **Show activity indicator**, and allow notifications if prompted. If file delivery or the download fails, give the direct GitHub link and explain which step failed. The user can install the companion before ADB pairing.
+If the user asks for Agent Activity, its APK, or the on-phone activity indicator and needs the app, read [companion installation](references/companion.md). From the skill folder, run `python3 scripts/download_companion.py --out PATH/Agent-Activity.apk` with an existing writable folder that the file-delivery tool can access. This downloads the signed APK from the pinned GitHub Release and verifies its SHA-256. Give the user the verified APK as an attachment when available, and include the [direct GitHub download](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.4.0/Agent-Activity.apk). Ask the user to open and install it on the phone. They then open **Agent Activity**, turn on **Show activity indicator**, and allow notifications if prompted. If file delivery or the download fails, give the direct GitHub link and explain which step failed. The user can install the companion before ADB pairing.
 
 ## Set up
 
@@ -36,6 +36,8 @@ python3 scripts/android_adb.py resolve my-phone
 ```
 
 Enroll only the exact transport the user identified. The helper records the phone's reported hardware serial and, when visible, its `_adb-tls-connect._tcp` service. The resolver checks a known live transport first, then attempts one connection to that exact advertised service if available. Port changes normally require no fresh pairing while Android still trusts the host. An offline, unauthorized, or identity-mismatched transport is never returned. Use `resolve my-phone --serial "CURRENT_ADB_SERIAL"` after a manual connect or USB fallback to verify the new transport. After verification, enroll the same alias again if the saved service changed. An alias can only be re-enrolled for the same hardware serial.
+
+After the phone owner has opened Agent Activity 1.4 or later, `python3 scripts/android_adb.py companion-check my-phone` verifies it and updates the app’s connection status. The host reports readable debugging flags. Use the actual approved connection to verify reachability. Guide the phone owner to the app's Android Settings shortcuts when the OS needs them to expose Developer options, change a debug toggle, or approve access.
 
 ## Use the device
 

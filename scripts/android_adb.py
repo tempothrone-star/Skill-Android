@@ -11,7 +11,7 @@ import sqlite3
 import subprocess
 import time
 
-from device_actions import automation_indicator, inspect_screen, tap_element
+from device_actions import automation_indicator, companion_status, inspect_screen, tap_element
 from host_tools import AdbError, adb, android_client_path, bridge_check, doctor, find_adb, host_path, setup_sdk
 from troubleshooter import troubleshoot
 
@@ -162,7 +162,7 @@ def run(args, database):
     binary = find_adb(args.adb)
     if not binary:
         raise AdbError("ADB was not found. Use doctor or pass --adb PATH.")
-    if args.command in {"resolve", "screenshot", "inspect", "tap-node", "indicator"}:
+    if args.command in {"resolve", "screenshot", "inspect", "tap-node", "indicator", "companion-check"}:
         device = database.execute("SELECT * FROM devices WHERE alias = ?", (args.alias,)).fetchone()
         if device is None:
             raise AdbError("Unknown alias. Enroll an explicitly selected device first.")
@@ -172,6 +172,8 @@ def run(args, database):
             return screenshot(binary, target, host_path(args.path))
         if args.command == "indicator":
             return automation_indicator(binary, transport_id, args.operation, args.session)
+        if args.command == "companion-check":
+            return companion_status(binary, transport_id)
         if args.command in {"inspect", "tap-node"}:
             screen = inspect_screen(binary, transport_id)
             items = screen["elements"]
@@ -262,6 +264,9 @@ def main():
     indicator.add_argument("operation", choices=("start", "refresh", "stop"))
     indicator.add_argument("--session", help="Session token returned by start")
     indicator.add_argument("--serial", help="Exact serial of a manually connected transport")
+    verify = commands.add_parser("companion-check", help="Verify the companion and report readable debugging settings")
+    verify.add_argument("alias")
+    verify.add_argument("--serial", help="Exact serial of a manually connected transport")
     commands.add_parser("forget", help="Remove a device alias from the local registry").add_argument("alias")
 
     args = parser.parse_args()

@@ -4,6 +4,7 @@ import android.app.KeyguardManager;
 import android.content.Context;
 import android.os.SystemClock;
 import android.os.PowerManager;
+import android.os.Build;
 
 final class RemoteAccess {
     static final String NOTICE = "remote-access";
@@ -14,6 +15,10 @@ final class RemoteAccess {
 
     static boolean enabled() {
         return SystemClock.elapsedRealtime() < until;
+    }
+
+    static boolean supported() {
+        return Build.VERSION.SDK_INT >= 24;
     }
 
     static void start() {
@@ -30,6 +35,9 @@ final class RemoteAccess {
     }
 
     static int availability(Context context) {
+        if (!supported()) {
+            return 6;
+        }
         if (!enabled()) {
             return 4;
         }

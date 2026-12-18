@@ -9,7 +9,10 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Build;
+import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
+import java.util.HashMap;
+import java.util.Map;
 
 final class Indicator {
     static final String CHANNEL = "agent_activity";
@@ -18,6 +21,7 @@ final class Indicator {
     private static final int NOTIFICATION_ID = 1;
     private static final long ACTIVITY_TIMEOUT_MS = 90_000L;
     private static final long PREVIEW_TIMEOUT_MS = 8_000L;
+    private static final Map<String, Long> legacyNotices = new HashMap<>();
 
     enum Status { IDLE, PREVIEW, RUNNING }
 
@@ -28,7 +32,7 @@ final class Indicator {
     }
 
     static NotificationManager manager(Context context) {
-        return context.getSystemService(NotificationManager.class);
+        return (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
     }
 
     static void createChannel(Context context) {
@@ -41,7 +45,7 @@ final class Indicator {
 
     static boolean allowed(Context context) {
         NotificationManager notifications = manager(context);
-        if (!notifications.areNotificationsEnabled()) {
+        if (Build.VERSION.SDK_INT >= 24 && !notifications.areNotificationsEnabled()) {
             return false;
         }
         if (Build.VERSION.SDK_INT < 26) {
@@ -52,6 +56,9 @@ final class Indicator {
     }
 
     static Status status(Context context) {
+        if (Build.VERSION.SDK_INT < 23) {
+            return legacyStatus();
+        }
         Status status = Status.IDLE;
         for (StatusBarNotification notification : manager(context).getActiveNotifications()) {
             if (notification.getId() != NOTIFICATION_ID) {
@@ -66,6 +73,24 @@ final class Indicator {
         return status;
     }
 
+    private static Status legacyStatus() {
+        long now = SystemClock.elapsedRealtime();
+        Status state = Status.IDLE;
+        for (Map.Entry<String, Long> notice : legacyNotices.entrySet()) {
+            if (notice.getValue() > now) {
+                if (!PREVIEW_TAG.equals(notice.getKey())) {
+                    return Status.RUNNING;
+                }
+                state = Status.PREVIEW;
+            }
+        }
+        return state;
+    }
+
+    static int immutableFlag() {
+        return Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0;
+    }
+
     static void show(Context context, String session, boolean preview) {
         show(context, session, preview, preview ? PREVIEW_TIMEOUT_MS : ACTIVITY_TIMEOUT_MS);
     }
@@ -73,7 +98,7 @@ final class Indicator {
     static void show(Context context, String session, boolean preview, long timeout) {
         Intent openSetup = new Intent(context, SetupActivity.class);
         PendingIntent open = PendingIntent.getActivity(context, 0, openSetup,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                PendingIntent.FLAG_UPDATE_CURRENT | immutableFlag());
         Notification.Builder notice = (Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(context, CHANNEL)
                 : legacyNotice(context))
@@ -94,6 +119,9 @@ final class Indicator {
             LegacyExpiryReceiver.schedule(context, session, timeout);
         }
         manager(context).notify(session, NOTIFICATION_ID, notice.build());
+        if (Build.VERSION.SDK_INT < 23) {
+            legacyNotices.put(session, SystemClock.elapsedRealtime() + timeout);
+        }
     }
 
     @SuppressWarnings("deprecation")
@@ -102,6 +130,7 @@ final class Indicator {
     }
 
     static void clear(Context context, String session) {
+        legacyNotices.remove(session);
         manager(context).cancel(session, NOTIFICATION_ID);
         if (Build.VERSION.SDK_INT < 26) {
             LegacyExpiryReceiver.cancel(context, session);
@@ -109,6 +138,7 @@ final class Indicator {
     }
 
     static void clearAll(Context context) {
+        legacyNotices.clear();
         manager(context).cancelAll();
         if (Build.VERSION.SDK_INT < 26) {
             LegacyExpiryReceiver.cancelAll(context);

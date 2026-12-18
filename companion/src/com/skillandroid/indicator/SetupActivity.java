@@ -35,6 +35,7 @@ public final class SetupActivity extends Activity {
     private Button preview;
     private Switch remoteSharing;
     private TextView remoteStatus;
+    private TextView adbStatus;
     private ScreenStatus displayed;
     private ObjectAnimator pulse;
 
@@ -60,6 +61,12 @@ public final class SetupActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.setup);
+        if (Build.VERSION.SDK_INT < 23) {
+            getWindow().setStatusBarColor(statusColor(R.color.hero_end));
+        }
+        if (Build.VERSION.SDK_INT < 26) {
+            getWindow().setNavigationBarColor(statusColor(R.color.hero_end));
+        }
         if (getResources().getConfiguration().screenWidthDp >= 600) {
             View content = findViewById(R.id.setup_content);
             content.getLayoutParams().width = Math.round(540 * getResources().getDisplayMetrics().density);
@@ -72,10 +79,8 @@ public final class SetupActivity extends Activity {
             });
         }
         Indicator.createChannel(this);
-        if (Build.VERSION.SDK_INT < 30) {
-            ((TextView) findViewById(R.id.pairing_help)).setText(R.string.pairing_help_legacy);
-            ((TextView) findViewById(R.id.developer_options_help)).setText(R.string.developer_options_help_legacy);
-        }
+        ((TextView) findViewById(R.id.pairing_help)).setText(DeviceSetup.connectionHelp(this));
+        ((TextView) findViewById(R.id.device_version)).setText(getString(R.string.device_version, Build.VERSION.RELEASE));
         enabled = findViewById(R.id.activity_enabled);
         status = findViewById(R.id.status);
         statusDetail = findViewById(R.id.status_detail);
@@ -84,11 +89,14 @@ public final class SetupActivity extends Activity {
         preview = findViewById(R.id.preview);
         remoteSharing = findViewById(R.id.remote_sharing);
         remoteStatus = findViewById(R.id.remote_status);
+        adbStatus = findViewById(R.id.adb_status);
         enabled.setOnClickListener(view -> {
             Indicator.preferences(this).edit().putBoolean(Indicator.ENABLED, enabled.isChecked()).apply();
             if (!enabled.isChecked()) {
                 RemoteAccess.stop(this);
                 Indicator.clearAll(this);
+            } else if (canAskForPermission() && !Indicator.preferences(this).getBoolean(ASKED, false)) {
+                openNotificationPermission();
             }
             render();
         });
@@ -100,6 +108,8 @@ public final class SetupActivity extends Activity {
             render();
         });
         findViewById(R.id.android_settings).setOnClickListener(view -> startActivity(new Intent(Settings.ACTION_SETTINGS)));
+        findViewById(R.id.about_phone).setOnClickListener(view -> openSystemPage(Settings.ACTION_DEVICE_INFO_SETTINGS));
+        findViewById(R.id.debug_options).setOnClickListener(view -> openSystemPage(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
         remoteSharing.setOnClickListener(view -> {
             if (!remoteSharing.isChecked()) {
                 RemoteAccess.stop(this);
@@ -134,13 +144,13 @@ public final class SetupActivity extends Activity {
         boolean optedIn = Indicator.preferences(this).getBoolean(Indicator.ENABLED, false);
         ScreenStatus current = screenStatus(optedIn);
         enabled.setChecked(optedIn);
-        boolean canShare = optedIn && Indicator.allowed(this);
+        boolean canShare = RemoteAccess.supported() && optedIn && Indicator.allowed(this);
         if (!canShare && RemoteAccess.enabled()) {
             RemoteAccess.stop(this);
         }
         remoteSharing.setEnabled(canShare);
         remoteSharing.setChecked(RemoteAccess.enabled());
-        int remoteText = !canShare ? R.string.remote_requirements
+        int remoteText = !RemoteAccess.supported() ? R.string.remote_version_required : !canShare ? R.string.remote_requirements
                 : RemoteAccess.enabled() ? R.string.remote_on : R.string.remote_off;
         if (!remoteStatus.getText().equals(getText(remoteText))) {
             remoteStatus.setText(remoteText);
@@ -148,11 +158,15 @@ public final class SetupActivity extends Activity {
         if (current != displayed) {
             status.setText(current.title);
             statusDetail.setText(current.detail);
-            ((GradientDrawable) statusDot.getBackground().mutate()).setColor(getColor(current.color));
+            ((GradientDrawable) statusDot.getBackground().mutate()).setColor(statusColor(current.color));
             permission.setVisibility(current == ScreenStatus.BLOCKED ? View.VISIBLE : View.GONE);
             preview.setVisibility(current == ScreenStatus.BLOCKED ? View.GONE : View.VISIBLE);
             preview.setEnabled(current == ScreenStatus.READY);
             displayed = current;
+        }
+        int connectionStatus = DeviceSetup.recentlyVerified() ? R.string.adb_verified : R.string.adb_unverified;
+        if (!adbStatus.getText().equals(getText(connectionStatus))) {
+            adbStatus.setText(connectionStatus);
         }
         if (current == ScreenStatus.BLOCKED) {
             int label = canAskForPermission() ? R.string.allow_notifications : R.string.notification_settings;
@@ -162,8 +176,21 @@ public final class SetupActivity extends Activity {
         }
         animateDot(resumed && (current == ScreenStatus.ACTIVE || current == ScreenStatus.PREVIEW));
         handler.removeCallbacks(updateStatus);
-        if (resumed && optedIn) {
+        if (resumed) {
             handler.postDelayed(updateStatus, 1_000);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private int statusColor(int resource) {
+        return getResources().getColor(resource);
+    }
+
+    private void openSystemPage(String action) {
+        try {
+            startActivity(new Intent(action));
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            startActivity(new Intent(Settings.ACTION_SETTINGS));
         }
     }
 

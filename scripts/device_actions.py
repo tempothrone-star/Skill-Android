@@ -13,6 +13,24 @@ COMPANION_PACKAGE = "com.skillandroid.indicator"
 BOUNDS = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 
 
+def companion_status(binary, transport_id):
+    output = adb(binary, "-t", str(transport_id), "shell", "am", "broadcast", "--user", "current",
+                 "-n", f"{COMPANION_PACKAGE}/.IndicatorReceiver", "-a", f"{COMPANION_PACKAGE}.VERIFY_SETUP")
+    if not re.search(r"Broadcast completed: result=1(?:[,\s]|$)", output):
+        raise AdbError("The companion did not respond. Open Agent Activity 1.4 or later on this device.")
+
+    names = {"developer_options": "development_settings_enabled", "usb_debugging": "adb_enabled",
+             "wireless_debugging": "adb_wifi_enabled"}
+    report = {"adb_connected": True, "companion_verified": True}
+    for label, key in names.items():
+        try:
+            raw = adb(binary, "-t", str(transport_id), "shell", "settings", "get", "global", key)
+        except AdbError:
+            raw = None
+        report[label] = {"1": "on", "0": "off"}.get(raw, "unavailable")
+    return report
+
+
 def automation_indicator(binary, transport_id, operation, session):
     session = session or secrets.token_hex(8)
     action = "CLEAR" if operation == "stop" else "SHOW"
