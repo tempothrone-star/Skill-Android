@@ -45,6 +45,8 @@ MAX_PNG = 8 * 1024 * 1024
 USER = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,63}")
 READ_ONLY = ("check", "inspect", "screenshot")
 SCREENSHOT_FORMATS = ("png", "jpeg")
+# Unix socket paths hold 104 bytes on macOS and the BSDs (108 on Linux); ssh adds a 17-byte temporary suffix.
+SOCKET_PATH_LIMIT = 104 - 1 - 17
 AUDIT_LOG = "bridge-audit.log"
 AUDIT_LIMIT = 512 * 1024
 
@@ -121,7 +123,7 @@ def control_path(config, directory=None):
     identity = json.dumps([config["host"], config.get("port", 22), config["user"], config["fingerprint"],
                            str(config["identity_file"])])
     path = directory / hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
-    if len(str(path)) > 80 or any(character in str(path) for character in " %\"'\r\n"):
+    if len(os.fsencode(path)) > SOCKET_PATH_LIMIT or any(character in str(path) for character in " %\"'\r\n"):
         raise AdbError("Use a short, plain temporary folder for SSH connection reuse.")
     return path
 

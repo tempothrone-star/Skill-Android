@@ -33,9 +33,16 @@ def png(width=1080, height=2400):
 @skipUnless(POSIX, "SSH connection reuse is POSIX-only")
 class ConnectionReuseTests(TestCase):
     def setUp(self):
-        self.root = tempfile.TemporaryDirectory()
+        # Keep the socket folder short: macOS temp folders alone can exceed the Unix socket path limit.
+        self.root = tempfile.TemporaryDirectory(dir="/tmp")
         self.addCleanup(self.root.cleanup)
-        self.directory = Path(self.root.name) / "mux"
+        self.directory = Path(self.root.name) / "m"
+
+    def test_socket_paths_longer_than_the_unix_limit_are_refused(self):
+        long_folder = Path(self.root.name) / ("d" * 60)
+        with mock.patch.object(bridge, "mux_directory", return_value=long_folder):
+            with self.assertRaisesRegex(bridge.AdbError, "short, plain"):
+                bridge.control_path(config(multiplex=True))
 
     def test_reuse_is_off_by_default_and_changes_nothing(self):
         self.assertIsNone(bridge.control_path(config()))
