@@ -42,6 +42,9 @@ def review_tap(items, selection, matched, scope, password_field, screen_packages
     evidence = " ".join(labels + ids)
     dismissal = bool(labels or ids) and all(value in DISMISSAL for value in (labels or ids))
 
+    if package == "com.skillandroid.indicator" and ("remote sharing" in ids or "allow for 15 minutes" in labels):
+        return {"decision": "manual", "reason": "Authorize or revoke the remote sharing window on the phone."}
+
     packages = set(screen_packages) | {item["package"] for item in items}
     if any(SYSTEM_APPROVAL_UI.search(name) for name in packages) or "com.lbe.security.miui" in packages:
         return {"decision": "manual", "reason": "Complete the Android permission or package approval on the phone."}

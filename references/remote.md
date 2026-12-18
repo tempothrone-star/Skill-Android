@@ -1,5 +1,7 @@
 # ADB over mobile data or Bluetooth tethering
 
+For a client that receives only restricted phone actions through verified SSH and requires the owner's in-app opt-in, use [verified SSH sharing](secure-sharing.md).
+
 The supported wireless pairing menu needs a trusted Wi-Fi connection on the phone. A SIM IP, a VPN app on the phone, and Bluetooth device pairing do not activate the built-in Android Wireless debugging listener. A stock phone running on mobile data alone still needs a trusted nearby ADB host using USB. [Android ADB documentation](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi)
 
 ## Connect over 4G or 5G without Wi-Fi

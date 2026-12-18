@@ -37,7 +37,7 @@ On Windows PowerShell, use `"$HOME/.hermes/skills/android-adb"` or the equivalen
 
 Start with `/android-adb help me set up my phone`. Follow the phone's authorization prompts in person. Existing paired hosts generally reconnect without a new pairing code when Android debugging stays available.
 
-For an on-phone activity notification while an agent works, ask `/android-adb send me the Agent Activity APK` or [download the signed APK from GitHub](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.2.0/Agent-Activity.apk). Open the file on Android and follow the installer prompts. The [companion setup guide](references/companion.md) covers the phone-side switch and automatic expiry. The [Android task guide](references/automation.md) covers app navigation, system settings, files, and app testing.
+For an on-phone activity notification while an agent works, ask `/android-adb send me the Agent Activity APK` or [download the signed APK from GitHub](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.3.0/Agent-Activity.apk). Open the file on Android and follow the installer prompts. The [companion setup guide](references/companion.md) covers the phone-side switch and automatic expiry. The [Android task guide](references/automation.md) covers app navigation, system settings, files, and app testing.
 
 ## Host commands
 
@@ -64,3 +64,7 @@ python3 scripts/download_companion.py --out Agent-Activity.apk
 - **State.** The helper writes device aliases under `HERMES_HOME/android-adb`, `OPENCLAW_STATE_DIR/android-adb`, or `~/.android-adb`. It reuses the previous default Hermes registry if present. Pass `--state-dir PATH` before the subcommand to select a specific host registry. Pairing keys are managed by ADB under the account doing the pairing.
 
 Run the hardware-free test suite with `python3 -m unittest discover -s tests`.
+
+## Share a phone remotely
+
+Use the [verified SSH bridge setup](references/secure-sharing.md) to reach one enrolled phone across networks. The phone owner authorizes a short sharing window in Agent Activity. The bridge accepts authenticated, scoped commands and uses the existing local ADB connection to the phone.

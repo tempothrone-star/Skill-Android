@@ -67,6 +67,10 @@ final class Indicator {
     }
 
     static void show(Context context, String session, boolean preview) {
+        show(context, session, preview, preview ? PREVIEW_TIMEOUT_MS : ACTIVITY_TIMEOUT_MS);
+    }
+
+    static void show(Context context, String session, boolean preview, long timeout) {
         Intent openSetup = new Intent(context, SetupActivity.class);
         PendingIntent open = PendingIntent.getActivity(context, 0, openSetup,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -84,7 +88,6 @@ final class Indicator {
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setOngoing(!preview);
-        long timeout = preview ? PREVIEW_TIMEOUT_MS : ACTIVITY_TIMEOUT_MS;
         if (Build.VERSION.SDK_INT >= 26) {
             notice.setTimeoutAfter(timeout);
         } else {

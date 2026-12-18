@@ -4,7 +4,7 @@ The optional app guides the owner to Android's Developer options and shows a qui
 
 ## Install and turn on the indicator
 
-1. Ask your agent for the APK, or download the signed [Agent Activity 1.2 APK](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.2.0/Agent-Activity.apk) from the project's [GitHub Release](https://github.com/tempothrone-star/Skill-Android/releases/tag/v1.2.0). On Android 7.0 or later, open the downloaded file on the phone and follow Android's installer prompts. [Build instructions](../companion/README.md)
+1. Ask your agent for the APK, or download the signed [Agent Activity 1.3 APK](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.3.0/Agent-Activity.apk) from the project's [GitHub Release](https://github.com/tempothrone-star/Skill-Android/releases/tag/v1.3.0). On Android 7.0 or later, open the downloaded file on the phone and follow Android's installer prompts. [Build instructions](../companion/README.md)
 2. Open **Agent Activity** on the phone. Switch on **Show activity indicator**, allow notifications when prompted, and select **Preview notification** to see how it appears. If you still need to pair ADB, choose **Open Android settings** and follow the Developer options directions in the app.
 3. In Hermes or OpenClaw, say `/android-adb show activity on my-phone while you work` and specify the task. To check it directly, run the commands below on the paired ADB host, using `py -3` instead of `python3` on Windows.
 
@@ -15,6 +15,8 @@ python3 scripts/android_adb.py indicator my-phone stop --session TOKEN
 ```
 
 Use the `session` token printed by `start`. Separate tasks have separate tokens. Turn the switch off on the phone to clear all Agent Activity notifications and disable future ones. This controls the indicator. To end a task, cancel it in the agent or disconnect debugging in Android.
+
+For a remote agent, follow [verified SSH sharing](secure-sharing.md). The **Allow remote access** switch requires a separate confirmation on the phone and closes the sharing window when turned off.
 
 ## Handoff by Hermes or OpenClaw
 

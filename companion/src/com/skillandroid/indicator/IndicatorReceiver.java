@@ -7,10 +7,20 @@ import android.content.Intent;
 public final class IndicatorReceiver extends BroadcastReceiver {
     private static final String SHOW = "com.skillandroid.indicator.SHOW";
     private static final String CLEAR = "com.skillandroid.indicator.CLEAR";
+    private static final String REMOTE_CHECK = "com.skillandroid.indicator.REMOTE_CHECK";
+    private static final String REMOTE_ACTIVITY = "com.skillandroid.indicator.REMOTE_ACTIVITY";
 
     @Override
     public void onReceive(Context context, Intent intent) {
         if (!isOrderedBroadcast()) {
+            return;
+        }
+        if (REMOTE_CHECK.equals(intent.getAction()) || REMOTE_ACTIVITY.equals(intent.getAction())) {
+            int status = RemoteAccess.availability(context);
+            if (status == 1 && REMOTE_ACTIVITY.equals(intent.getAction())) {
+                Indicator.show(context, RemoteAccess.NOTICE, false, RemoteAccess.noticeDuration());
+            }
+            setResultCode(status);
             return;
         }
         String session = intent.getStringExtra("session");

@@ -4,6 +4,7 @@ import android.Manifest;
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -32,6 +33,8 @@ public final class SetupActivity extends Activity {
     private View statusDot;
     private Button permission;
     private Button preview;
+    private Switch remoteSharing;
+    private TextView remoteStatus;
     private ScreenStatus displayed;
     private ObjectAnimator pulse;
 
@@ -79,9 +82,12 @@ public final class SetupActivity extends Activity {
         statusDot = findViewById(R.id.status_dot);
         permission = findViewById(R.id.permission);
         preview = findViewById(R.id.preview);
+        remoteSharing = findViewById(R.id.remote_sharing);
+        remoteStatus = findViewById(R.id.remote_status);
         enabled.setOnClickListener(view -> {
             Indicator.preferences(this).edit().putBoolean(Indicator.ENABLED, enabled.isChecked()).apply();
             if (!enabled.isChecked()) {
+                RemoteAccess.stop(this);
                 Indicator.clearAll(this);
             }
             render();
@@ -94,6 +100,19 @@ public final class SetupActivity extends Activity {
             render();
         });
         findViewById(R.id.android_settings).setOnClickListener(view -> startActivity(new Intent(Settings.ACTION_SETTINGS)));
+        remoteSharing.setOnClickListener(view -> {
+            if (!remoteSharing.isChecked()) {
+                RemoteAccess.stop(this);
+                render();
+                return;
+            }
+            remoteSharing.setChecked(false);
+            new AlertDialog.Builder(this).setTitle(R.string.remote_title).setMessage(R.string.remote_confirm)
+                    .setPositiveButton(R.string.remote_start, (dialog, which) -> {
+                        RemoteAccess.start();
+                        render();
+                    }).setNegativeButton(android.R.string.cancel, null).show();
+        });
     }
 
     @Override
@@ -115,6 +134,17 @@ public final class SetupActivity extends Activity {
         boolean optedIn = Indicator.preferences(this).getBoolean(Indicator.ENABLED, false);
         ScreenStatus current = screenStatus(optedIn);
         enabled.setChecked(optedIn);
+        boolean canShare = optedIn && Indicator.allowed(this);
+        if (!canShare && RemoteAccess.enabled()) {
+            RemoteAccess.stop(this);
+        }
+        remoteSharing.setEnabled(canShare);
+        remoteSharing.setChecked(RemoteAccess.enabled());
+        int remoteText = !canShare ? R.string.remote_requirements
+                : RemoteAccess.enabled() ? R.string.remote_on : R.string.remote_off;
+        if (!remoteStatus.getText().equals(getText(remoteText))) {
+            remoteStatus.setText(remoteText);
+        }
         if (current != displayed) {
             status.setText(current.title);
             statusDetail.setText(current.detail);
