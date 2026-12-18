@@ -5,6 +5,7 @@ import secrets
 import time
 from xml.etree import ElementTree
 
+from guardrails import review_tap
 from host_tools import AdbError, adb, capture
 
 
@@ -66,10 +67,12 @@ def parse_screen(xml):
     elements = []
     packages = set()
     grouped_targets = set()
+    password_field = False
     stack = [(node, None) for node in reversed(list(root))]
     while stack:
         node, ancestor = stack.pop()
         if node.get("password") == "true":
+            password_field = True
             continue
         attributes = node.attrib
         package = attributes.get("package", "")
@@ -102,7 +105,7 @@ def parse_screen(xml):
     for element in elements:
         if element["target"] and not element["clickable"] and element["target"]["id"] in grouped_targets:
             element["target"] = None
-    return {"packages": sorted(packages), "elements": elements}
+    return {"packages": sorted(packages), "elements": elements, "password_field": password_field}
 
 
 def center_of(box):
@@ -110,12 +113,23 @@ def center_of(box):
     return [(left + right) // 2, (top + bottom) // 2]
 
 
-def tap_element(binary, transport_id, screen_items, resource_id, label):
-    matches = {item["target"]["id"]: item["target"]["center"] for item in screen_items if item["target"] and (
+def tap_element(binary, transport_id, screen_items, resource_id, label, *,
+                screen_only=False, approval=None, scope=None, password_field=False, screen_packages=()):
+    matches = {item["target"]["id"]: item for item in screen_items if item["target"] and (
         item["id"] == resource_id if resource_id else label in (item["text"], item["description"])
     )}
     if len(matches) != 1:
         raise AdbError(f"Found {len(matches)} enabled, clickable matches. Inspect the current screen and refine the selection.")
-    x, y = next(iter(matches.values()))
+    selected = next(iter(matches.values()))
+    decision = review_tap(screen_items, selected, [resource_id, label], scope, password_field, screen_packages)
+    if screen_only:
+        return decision
+    if decision["decision"] == "manual":
+        raise AdbError(decision["reason"])
+    if approval is not None and approval != decision.get("approval"):
+        raise AdbError("The review code does not match the current phone and screen. Review the action again.")
+    if decision["decision"] == "review" and approval is None:
+        raise AdbError(decision["reason"] + " Use tap-node --review to inspect the decision and get its review code.")
+    x, y = selected["target"]["center"]
     adb(binary, "-t", str(transport_id), "shell", "input", "tap", str(x), str(y))
     return {"tapped": [x, y]}

@@ -61,6 +61,56 @@ class ScreenTests(TestCase):
         self.assertEqual(capture.call_count, 2)
 
 
+class GuardrailTests(TestCase):
+    def screen(self, label, *, recipient="Recipient A", package="example", password=False):
+        xml = (f'<hierarchy><node package="{package}" text="{recipient}" enabled="true" bounds="[0,0][100,40]"/>'
+               f'<node package="{package}" text="{label}" clickable="true" enabled="true" bounds="[0,40][100,80]"/>'
+               + ('<node password="true" text="private input"/>' if password else '') + '</hierarchy>')
+        return actions.parse_screen(xml)
+
+    def test_review_is_required_and_bound_to_the_current_device_and_recipient(self):
+        first = self.screen("Send")["elements"]
+        second = self.screen("Send", recipient="Recipient B")["elements"]
+        with mock.patch.object(actions, "adb") as adb:
+            review = actions.tap_element("adb", 7, first, None, "Send", screen_only=True, scope="phone-a")
+            self.assertEqual(review["decision"], "review")
+            adb.assert_not_called()
+            for items, scope in ((first, "phone-b"), (second, "phone-a")):
+                with self.assertRaisesRegex(actions.AdbError, "does not match"):
+                    actions.tap_element("adb", 7, items, None, "Send", approval=review["approval"], scope=scope)
+            with self.assertRaisesRegex(actions.AdbError, "tap-node --review"):
+                actions.tap_element("adb", 7, first, None, "Send", scope="phone-a")
+            adb.assert_not_called()
+            actions.tap_element("adb", 7, first, None, "Send", approval=review["approval"], scope="phone-a")
+            adb.assert_called_once()
+
+    def test_system_and_password_prompts_cannot_be_approved_by_review_code(self):
+        for screen in (self.screen("Allow", package="com.android.permissioncontroller"),
+                       self.screen("Continue", password=True), self.screen("Factory reset")):
+            label = screen["elements"][1]["text"]
+            with mock.patch.object(actions, "adb") as adb:
+                verdict = actions.tap_element("adb", 7, screen["elements"], None, label, screen_only=True,
+                                              password_field=screen["password_field"])
+                self.assertEqual(verdict["decision"], "manual")
+                self.assertNotIn("approval", verdict)
+                with self.assertRaisesRegex(actions.AdbError, "on the phone"):
+                    actions.tap_element("adb", 7, screen["elements"], None, label, approval="0" * 24,
+                                        password_field=screen["password_field"])
+                adb.assert_not_called()
+
+    def test_continue_depends_on_the_visible_task_context(self):
+        ordinary = self.screen("Continue", recipient="Choose font size")["elements"]
+        payment = self.screen("Continue", recipient="Review your payment")["elements"]
+        self.assertEqual(actions.tap_element("adb", 7, ordinary, None, "Continue", screen_only=True)["decision"], "allow")
+        self.assertEqual(actions.tap_element("adb", 7, payment, None, "Continue", screen_only=True)["decision"], "review")
+
+    def test_system_overlay_blocks_regular_target_even_without_its_own_label(self):
+        items = self.screen("Continue")["elements"]
+        result = actions.tap_element("adb", 7, items, None, "Continue", screen_only=True,
+                                     screen_packages=("example", "com.android.permissioncontroller"))
+        self.assertEqual(result["decision"], "manual")
+
+
 class IndicatorTests(TestCase):
     def test_matching_session_shows_refreshes_and_clears_with_targeted_broadcast(self):
         with mock.patch.object(actions, "adb", return_value="Broadcast completed: result=1") as adb:

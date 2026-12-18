@@ -1,6 +1,6 @@
 # Android tasks and verification
 
-Start with the user's intended outcome and an explicitly enrolled phone. Complete the requested workflow in the app or system UI. Use supported ADB commands for discrete tasks and screen inspection to verify the result. Android app permissions, screen locks, administrator policy, and protected screen content still apply. Ask the user to handle credentials, identity checks, and system approvals when required.
+Start with the user's intended outcome and an explicitly enrolled phone. Follow the [device guardrails](guardrails.md) as you choose each next action. Use supported ADB commands for discrete tasks and screen inspection to verify the result. Android app permissions, screen locks, administrator policy, and protected screen content still apply. Ask the user to handle credentials, identity checks, and system approvals when required.
 
 ## Inspect and interact
 
@@ -13,9 +13,9 @@ python3 scripts/android_adb.py tap-node my-phone --label "Exact visible label"
 python3 scripts/android_adb.py screenshot my-phone new-screen.png
 ```
 
-`inspect` reports current packages, visible labels, resource IDs, and touch coordinates from Android's UI hierarchy. It omits nodes marked as password fields and their children. Read it only when needed for the task. `tap-node` re-reads the hierarchy and acts when the selector identifies one enabled, clickable target, including a label inside that target. Use `inspect --limit 120` for a larger screen. A screenshot can help when a game, WebView, canvas, or manufacturer screen exposes few UI nodes. Capture a new screen after navigation or rotation. If inspection reports that Android cannot get an idle screen, wait for the animation to finish or use a current screenshot.
+`inspect` reports current packages, visible labels, resource IDs, and touch coordinates from Android's UI hierarchy. It omits nodes marked as password fields and their children. Read it only when needed for the task. `tap-node` re-reads the hierarchy and applies its guardrails to one enabled, clickable target, including a label inside that target. Use `tap-node --review` when a control requires review, and use `inspect --limit 120` for a larger screen. A screenshot can help when a game, WebView, canvas, or manufacturer screen exposes few UI nodes. Capture a new screen after navigation or rotation. If inspection reports that Android cannot get an idle screen, wait for the animation to finish or use a current screenshot.
 
-For raw examples below, substitute `ID` with the last verified numeric transport from `resolve`. Replace example identifiers with the exact user-approved values. Quote and validate arguments at both the host shell and Android shell boundaries. Use `adb shell input text` only for simple, non-sensitive ASCII text with spaces encoded as `%s`. For Unicode, credentials, personal codes, and other sensitive input, let the user paste or type into the intended field.
+For raw examples below, substitute `ID` with the last verified numeric transport from `resolve`. Replace example identifiers with the exact user-approved values. Quote and validate arguments at both the host shell and Android shell boundaries. For Windows ADB called from WSL, run `host-path` for computer-side files before passing them to `install`, `push`, or `pull`. Use `adb shell input text` only for simple, non-sensitive ASCII text with spaces encoded as `%s`. For Unicode, credentials, personal codes, and other sensitive input, let the user paste or type into the intended field.
 
 | Task | How to do it and check the result |
 | --- | --- |

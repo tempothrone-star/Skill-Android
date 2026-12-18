@@ -1,7 +1,7 @@
 """Local Platform-Tools detection and diagnostics for authorized ADB hosts."""
 
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import platform
 import re
 import shutil
@@ -16,18 +16,39 @@ PLATFORM_TOOLS = "https://developer.android.com/tools/releases/platform-tools"
 ADB_SERVER_OVERRIDES = ("ADB_SERVER_SOCKET", "ANDROID_ADB_SERVER_ADDRESS", "ANDROID_ADB_SERVER_PORT")
 
 
+def is_wsl():
+    return platform.system() == "Linux" and (
+        "microsoft" in platform.release().lower() or bool(os.environ.get("WSL_INTEROP"))
+    )
+
+
+def host_path(value):
+    text = str(value)
+    if is_wsl() and PureWindowsPath(text).is_absolute():
+        converter = shutil.which("wslpath")
+        if not converter:
+            raise AdbError("Use the mounted Linux path for this Windows file or enable WSL path translation.")
+        translated = capture([converter, "-u", str(PureWindowsPath(text))])
+        if not translated.startswith("/"):
+            raise AdbError("WSL did not return an absolute mounted path. Check that the drive is available.")
+        return Path(translated)
+    return Path(text).expanduser()
+
+
 def sdk_roots():
     for key in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
         if os.environ.get(key):
-            yield Path(os.environ[key]).expanduser()
+            yield host_path(os.environ[key])
     if os.name == "nt":
-        local = os.environ.get("LOCALAPPDATA")
-        if local:
-            yield Path(local) / "Android" / "Sdk"
+        local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        yield local / "Android" / "Sdk"
     elif platform.system() == "Darwin":
         yield Path.home() / "Library" / "Android" / "sdk"
     else:
         yield Path.home() / "Android" / "Sdk"
+        yield Path.home() / "Android" / "sdk"
+        yield Path("/usr/lib/android-sdk")
+        yield Path("/opt/android-sdk")
 
 
 def sdk_adb(root):
@@ -35,13 +56,46 @@ def sdk_adb(root):
 
 
 def find_adb(override=None):
+    return next(adb_candidates(override), None)
+
+
+def adb_candidates(override=None):
+    """Find distinct SDK and PATH executables without launching them."""
     if override:
-        return shutil.which(str(Path(override).expanduser()))
-    for root in sdk_roots():
-        binary = shutil.which(str(sdk_adb(root)))
+        binary = shutil.which(str(host_path(override)))
         if binary:
-            return binary
-    return shutil.which("adb")
+            yield os.path.abspath(binary)
+        return
+
+    names = [sdk_adb(Path()).name]
+    if is_wsl():
+        names.append("adb.exe")
+    seen = set()
+    search_dirs = [root / "platform-tools" for root in sdk_roots()]
+    search_dirs += [Path(directory) for directory in os.get_exec_path() if directory]
+    for directory in search_dirs:
+        for name in names:
+            path = str((directory / name).absolute())
+            binary = shutil.which(path)
+            if binary:
+                key = os.path.normcase(os.path.realpath(binary))
+                if key not in seen:
+                    seen.add(key)
+                    yield os.path.abspath(binary)
+
+
+def android_client_path(binary, path):
+    """Use a Windows path for host-side files passed to Windows ADB from WSL."""
+    mounted = host_path(path).absolute()
+    if is_wsl() and binary.lower().endswith(".exe"):
+        converter = shutil.which("wslpath")
+        if not converter:
+            raise AdbError("Use the Windows terminal for Windows ADB file transfers, or enable wslpath.")
+        converted = capture([converter, "-w", str(mounted)])
+        if not PureWindowsPath(converted).is_absolute():
+            raise AdbError("The file path is unavailable to Windows ADB. Use a Windows-mounted folder.")
+        return converted
+    return str(mounted)
 
 
 def setup_sdk():
@@ -71,7 +125,7 @@ def install_platform_tools(manager, root):
 def capture(command, timeout=8):
     try:
         result = subprocess.run(
-            command, capture_output=True, text=True, errors="replace", timeout=timeout,
+            command, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout,
             stdin=subprocess.DEVNULL,
         )
     except subprocess.TimeoutExpired as error:
@@ -102,6 +156,27 @@ def device_states(output):
     return states
 
 
+def transport_kind(serial, attributes=()):
+    if serial.startswith("emulator-"):
+        return "emulator"
+    if "._adb-tls-connect._tcp" in serial:
+        return "wifi_tls"
+    if ":" in serial:
+        return "direct_tcp"
+    if any(field.startswith("usb:") for field in attributes):
+        return "usb"
+    return "local_or_usb"
+
+
+def active_transports(output):
+    transports = dict.fromkeys(("wifi_tls", "direct_tcp", "usb", "emulator", "local_or_usb"), 0)
+    for line in output.splitlines():
+        fields = line.split()
+        if len(fields) >= 2 and fields[1] == "device":
+            transports[transport_kind(fields[0], fields[2:])] += 1
+    return transports
+
+
 def device_fixes(states):
     fixes = []
     if states["unauthorized"]:
@@ -122,12 +197,14 @@ def doctor(binary, mode):
     try:
         version = adb(binary, "version")
         report["version"] = version.splitlines()
-        states = device_states(adb(binary, "devices", "-l"))
+        inventory = adb(binary, "devices", "-l")
+        states = device_states(inventory)
     except (AdbError, OSError) as error:
         report["adb_error"] = str(error)
         fixes.append("Verify the binary matches the host OS/CPU and use one Platform-Tools installation for the ADB server.")
         return report
     report["states"] = states
+    report["transports"] = active_transports(inventory)
     fixes.extend(device_fixes(states))
     overrides = [key for key in ADB_SERVER_OVERRIDES if os.environ.get(key)]
     if overrides:
@@ -148,10 +225,9 @@ def wifi_fixes(report, binary, version):
         fixes.append("Upgrade to Platform-Tools 37+ for Android 17 trusted-network auto-reconnect.")
     try:
         output = adb(binary, "mdns", "services")
-        report["tls_connect_services"] = sum(
-            len(fields) >= 3 and fields[1].rstrip(".") == "_adb-tls-connect._tcp"
-            for fields in (line.split() for line in output.splitlines())
-        )
+        types = [fields[1].rstrip(".") for fields in (line.split() for line in output.splitlines()) if len(fields) >= 3]
+        report["tls_connect_services"] = types.count("_adb-tls-connect._tcp")
+        report["tls_pairing_services"] = types.count("_adb-tls-pairing._tcp")
     except AdbError as error:
         report["mdns_error"] = str(error)
     if not report.get("tls_connect_services"):

@@ -1,6 +1,6 @@
 # Android ADB for Hermes and OpenClaw
 
-One skill for pairing, reconnecting, and operating authorized Android devices. It includes UI inspection and taps by label or ID, Platform-Tools diagnostics, portable screenshots, and a private bridge for 4G/5G or Bluetooth-tethered locations.
+One skill for pairing, reconnecting, and operating authorized Android devices. It includes UI inspection, screen-aware guardrails for taps, Platform-Tools diagnostics, portable screenshots, and a private bridge for 4G/5G or Bluetooth-tethered locations.
 
 ## Install
 
@@ -14,7 +14,18 @@ You can also clone this repository and run `openclaw skills install ./Skill-Andr
 
 **Hermes**
 
-To have Hermes install and verify everything for you, paste the [Hermes installation prompt](HERMES-INSTALL-PROMPT.md) into the target Hermes chat.
+Copy this prompt into the Hermes chat that should use the skill.
+
+```text
+Install the complete android-adb skill from https://github.com/tempothrone-star/Skill-Android.git for my active Hermes Agent profile.
+
+1. Find the active profile's skills directory. Use its HERMES_HOME when configured. For the default profile, use ~/.hermes/skills. Clone the project into the android-adb directory there, keeping SKILL.md, scripts, references, and companion together. For a clean existing checkout of this repository, update with git pull --ff-only. If I have a manual install or local edits, stage the fresh copy and keep a dated backup outside the scanned skills directory before replacing it.
+2. Use skill_view(name="android-adb") to verify Hermes loads the intended copy and can see references, scripts/android_adb.py, and scripts/download_companion.py. If the command is missing from the current session, tell me to run /reload skills. The command to use afterward is /android-adb.
+3. Use the installed skill's download_companion.py helper to fetch and verify the signed Agent Activity APK from GitHub Releases. Send me the verified file when this chat supports attachments, and include the direct release download. Tell me to open the APK on my phone, then open Agent Activity, enable Show activity indicator, and allow notifications if asked.
+4. When I ask to connect a phone, run the skill's doctor on the computer that can reach it and use troubleshoot for unclear failures. Guide me through Android's Wireless debugging pairing or USB approval on the phone. Use a private ADB bridge when the Hermes terminal cannot reach the phone directly, and follow the skill's device guardrails for automation.
+
+Report the installed path, whether Hermes loaded the skill, and whether the APK download was verified.
+```
 
 Clone or extract this folder as `android-adb` under the active profile's `skills` directory, normally `~/.hermes/skills`.
 
@@ -35,18 +46,21 @@ Run from the skill folder using Python 3.9+. On Windows replace `python3` with `
 ```sh
 python3 scripts/android_adb.py doctor --mode wifi
 python3 scripts/android_adb.py doctor --mode usb
+python3 scripts/android_adb.py troubleshoot --mode wifi --alias my-phone
 python3 scripts/android_adb.py setup-sdk
 python3 scripts/android_adb.py enroll my-phone "EXACT_SERIAL_FROM_ADB_DEVICES"
 python3 scripts/android_adb.py resolve my-phone
 python3 scripts/android_adb.py inspect my-phone
 python3 scripts/android_adb.py tap-node my-phone --label "Exact label"
+python3 scripts/android_adb.py tap-node my-phone --label "Send" --review
 python3 scripts/android_adb.py screenshot my-phone new-screen.png
 python3 scripts/android_adb.py bridge-check android-host
 python3 scripts/download_companion.py --out Agent-Activity.apk
 ```
 
-- **Windows, macOS and Linux.** Native use requires Python and a supported Platform-Tools binary for the host OS and CPU. Run SDK setup only if the SDK Manager is installed. The [setup guide](references/setup.md) covers official downloads, drivers, udev rules, WSL, and pairing fixes.
+- **Windows, macOS, Linux and WSL.** Native use requires Python and a supported ADB binary. `--adb` selects an exact executable, and `host-path` translates file arguments when using Windows ADB from WSL. The [advanced troubleshooter](references/troubleshooting.md) covers SDK conflicts, drivers, mDNS, connection ports, containers, and private SSH access.
 - **Other operating systems or remote agents.** Execute ADB on a supported computer near the phone. The [bridge guide](references/remote.md) covers 4G/5G, Bluetooth tethering, and private SSH. Mobile data and Bluetooth carry the link to the bridge. The bridge reaches Android by USB or supported Wi-Fi.
+- **Device actions.** Routine actions can proceed within the task. For consequential or unclear controls, review the exact effect with the user. Android permission and protected prompts stay with the person on the phone. [Device guardrails](references/guardrails.md)
 - **State.** The helper writes device aliases under `HERMES_HOME/android-adb`, `OPENCLAW_STATE_DIR/android-adb`, or `~/.android-adb`. It reuses the previous default Hermes registry if present. Pass `--state-dir PATH` before the subcommand to select a specific host registry. Pairing keys are managed by ADB under the account doing the pairing.
 
 Run the hardware-free test suite with `python3 -m unittest discover -s tests`.

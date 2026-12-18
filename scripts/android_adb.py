@@ -12,7 +12,8 @@ import subprocess
 import time
 
 from device_actions import automation_indicator, inspect_screen, tap_element
-from host_tools import AdbError, adb, bridge_check, doctor, find_adb, setup_sdk
+from host_tools import AdbError, adb, android_client_path, bridge_check, doctor, find_adb, host_path, setup_sdk
+from troubleshooter import troubleshoot
 
 
 SERVICE_TYPE = "_adb-tls-connect._tcp"
@@ -168,15 +169,19 @@ def run(args, database):
         target = resolve_transport(binary, device, args.serial)
         transport_id = target["transport_id"]
         if args.command == "screenshot":
-            return screenshot(binary, target, args.path.expanduser())
+            return screenshot(binary, target, host_path(args.path))
         if args.command == "indicator":
             return automation_indicator(binary, transport_id, args.operation, args.session)
         if args.command in {"inspect", "tap-node"}:
             screen = inspect_screen(binary, transport_id)
             items = screen["elements"]
             if args.command == "tap-node":
-                return tap_element(binary, transport_id, items, args.id, args.label)
-            return {"packages": screen["packages"], "element_count": len(items), "elements": [
+                scope = f"{args.alias}:{device['hardware_serial']}"
+                return tap_element(binary, transport_id, items, args.id, args.label, screen_only=args.review,
+                                   approval=args.approval, scope=scope, password_field=screen["password_field"],
+                                   screen_packages=screen["packages"])
+            return {"packages": screen["packages"], "password_field": screen["password_field"],
+                    "element_count": len(items), "elements": [
                 {**{key: value for key, value in node.items() if key != "target"},
                  "text": node["text"][:200], "description": node["description"][:200],
                  "tap_center": node["target"]["center"] if node["target"] else None}
@@ -218,6 +223,13 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser("doctor", help="Check ADB, device states, and common host issues")
     check.add_argument("--mode", choices=("usb", "wifi"), default="wifi")
+    debug = commands.add_parser("troubleshoot", help="Diagnose host, transport, registry and private bridge issues")
+    debug.add_argument("--mode", choices=("auto", "usb", "wifi"), default="auto")
+    debug.add_argument("--alias", help="Inspect the saved alias without connecting to it")
+    debug.add_argument("--endpoint", help="Optional TCP probe of the phone's exact local IP:connection-port")
+    debug.add_argument("--ssh-alias", help="Optional check of one preconfigured private SSH bridge")
+    convert_path = commands.add_parser("host-path", help="Print the correct host file path for the selected ADB client")
+    convert_path.add_argument("path", help="Local file path to pass to adb install, push, or pull")
     commands.add_parser("setup-sdk", help="Install Platform-Tools using the existing Android SDK Manager")
     bridge = commands.add_parser("bridge-check", help="Check an existing private SSH bridge and its local ADB")
     bridge.add_argument("ssh_alias")
@@ -242,6 +254,9 @@ def main():
     selector = tap.add_mutually_exclusive_group(required=True)
     selector.add_argument("--id", help="Exact Android resource ID")
     selector.add_argument("--label", help="Exact visible label or accessibility description")
+    checkpoint = tap.add_mutually_exclusive_group()
+    checkpoint.add_argument("--review", action="store_true", help="Inspect the decision without tapping")
+    checkpoint.add_argument("--approval", help="Current review code, after a task-specific user confirmation")
     indicator = commands.add_parser("indicator", help="Show or clear the optional Android activity notification")
     indicator.add_argument("alias")
     indicator.add_argument("operation", choices=("start", "refresh", "stop"))
@@ -250,10 +265,13 @@ def main():
     commands.add_parser("forget", help="Remove a device alias from the local registry").add_argument("alias")
 
     args = parser.parse_args()
-    if hasattr(args, "alias") and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", args.alias):
+    if getattr(args, "alias", None) is not None and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", args.alias):
         parser.error("Use a device alias with up to 64 lowercase letters, numbers, and hyphens.")
-    if args.command == "tap-node" and not (args.id or args.label or "").strip():
-        parser.error("Supply a nonempty resource ID or label.")
+    if args.command == "tap-node":
+        if not (args.id or args.label or "").strip():
+            parser.error("Supply a nonempty resource ID or label.")
+        if args.approval is not None and not re.fullmatch(r"[0-9a-f]{24}", args.approval):
+            parser.error("Use the review code returned by tap-node --review.")
     if args.command == "indicator":
         if args.operation != "start" and not args.session:
             parser.error("Refresh and stop require the session token returned by start.")
@@ -262,12 +280,19 @@ def main():
     try:
         if args.command == "doctor":
             result = doctor(find_adb(args.adb), args.mode)
+        elif args.command == "troubleshoot":
+            result = troubleshoot(args.adb, args.mode, host_path(args.state_dir), args.alias, args.endpoint, args.ssh_alias)
+        elif args.command == "host-path":
+            binary = find_adb(args.adb)
+            if not binary:
+                raise AdbError("ADB was not found. Use troubleshoot or pass --adb PATH.")
+            result = {"adb": binary, "path": android_client_path(binary, args.path)}
         elif args.command == "bridge-check":
             result = bridge_check(args.ssh_alias)
         elif args.command == "setup-sdk":
             result = setup_sdk()
         else:
-            with closing(open_registry(args.state_dir.expanduser())) as database:
+            with closing(open_registry(host_path(args.state_dir))) as database:
                 result = run(args, database)
     except (AdbError, OSError, sqlite3.Error) as error:
         parser.exit(1, f"android-adb: {error}\n")
