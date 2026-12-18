@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""Remember a user-selected Android transport and resolve it on demand."""
+
+import argparse
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import time
+
+from host_tools import AdbError, adb, bridge_check, doctor, find_adb, setup_sdk
+
+
+SERVICE_TYPE = "_adb-tls-connect._tcp"
+SERVICE_SUFFIX = "." + SERVICE_TYPE
+
+
+def live_transports(binary):
+    transports = {}
+    for line in adb(binary, "devices", "-l").splitlines():
+        fields = line.split()
+        if len(fields) < 3 or fields[1] != "device":
+            continue
+        id_field = fields[-1]
+        if re.fullmatch(r"transport_id:[1-9][0-9]*", id_field):
+            transports.setdefault(fields[0], []).append(int(id_field.split(":")[1]))
+    return transports
+
+
+def hardware_serial(binary, transport_id):
+    serial = adb(binary, "-t", str(transport_id), "shell", "getprop", "ro.serialno")
+    if not serial or serial.lower() in {"unknown", "null", "none"} or not serial.strip("0"):
+        raise AdbError("Android did not report a usable hardware serial for verification.")
+    return serial
+
+
+def service_serial(name):
+    name = name.rstrip(".").removesuffix(".local")
+    instance = name.removesuffix(SERVICE_SUFFIX)
+    if name.endswith(SERVICE_SUFFIX) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", instance):
+        return name
+    return None
+
+
+def advertised_services(binary):
+    services = {}
+    for line in adb(binary, "mdns", "services").splitlines():
+        fields = line.split()
+        if len(fields) < 3 or fields[1].rstrip(".") != SERVICE_TYPE:
+            continue
+        name = fields[0].rstrip(".").removesuffix(".local").removesuffix(SERVICE_SUFFIX)
+        service = service_serial(name + SERVICE_SUFFIX)
+        if service:
+            services.setdefault(service, set()).add(fields[2])
+    return services
+
+
+def enrolled_service(binary, serial):
+    service = service_serial(serial)
+    if service:
+        return service
+    if ":" in serial:
+        try:
+            matches = [name for name, addresses in advertised_services(binary).items() if addresses == {serial}]
+        except AdbError:
+            return None  # The current transport still works without discovery.
+        if len(matches) == 1:
+            return matches[0]
+    return None
+
+
+def pick_transport(transports, *serials):
+    for serial in serials:
+        if not serial:
+            continue
+        ids = transports.get(serial, [])
+        if len(ids) > 1:
+            raise AdbError("ADB reports multiple live transports with that serial. Select a unique transport.")
+        if ids:
+            return serial, ids[0]
+    return None
+
+
+def resolve_transport(binary, device, explicit_serial):
+    known_serials = (explicit_serial,) if explicit_serial else (device["service"], device["adb_serial"])
+    found = pick_transport(live_transports(binary), *known_serials)
+    service = device["service"]
+    if not found and not explicit_serial and service:
+        connected = False
+        for attempt in range(5):
+            if attempt:
+                time.sleep(0.4)
+            found = pick_transport(live_transports(binary), *known_serials)
+            if found:
+                break
+            if connected:
+                continue
+            addresses = advertised_services(binary).get(service, set())
+            if len(addresses) > 1:
+                raise AdbError("The saved service advertises multiple endpoints. Verify the current port on the phone.")
+            if addresses:
+                adb(binary, "connect", service)
+                connected = True
+
+    if not found:
+        raise AdbError("No matching live transport. Check Wireless debugging and the current port, "
+                       "or connect USB and resolve with --serial using the resulting serial.")
+    serial, transport_id = found
+    if hardware_serial(binary, transport_id) != device["hardware_serial"]:
+        raise AdbError("The live transport reports a different device. Check the selected phone.")
+    return {"alias": device["alias"], "adb_serial": serial, "transport_id": transport_id}
+
+
+def screenshot(binary, target, path):
+    command = [binary, "-t", str(target["transport_id"]), "exec-out", "screencap", "-p"]
+    try:
+        result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+    except subprocess.TimeoutExpired as error:
+        raise AdbError("Screen capture timed out. Verify the phone is still connected.") from error
+    if result.returncode or not result.stdout.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise AdbError("ADB did not return a PNG. Check the phone state and Android screen-capture restrictions.")
+    with path.open("xb") as output:
+        try:
+            output.write(result.stdout)
+            output.flush()
+        except OSError:
+            output.close()
+            path.unlink(missing_ok=True)
+            raise
+    return {"alias": target["alias"], "png": str(path.resolve())}
+
+
+def open_registry(state_dir):
+    state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    database = sqlite3.connect(state_dir / "devices.sqlite3")
+    database.row_factory = sqlite3.Row
+    database.execute("""
+        CREATE TABLE IF NOT EXISTS devices (
+            alias TEXT PRIMARY KEY,
+            hardware_serial TEXT NOT NULL,
+            adb_serial TEXT NOT NULL,
+            service TEXT
+        )
+    """)
+    return database
+
+
+def run(args, database):
+    if args.command == "list":
+        rows = database.execute("SELECT alias FROM devices ORDER BY alias")
+        return [row["alias"] for row in rows]
+    if args.command == "forget":
+        with database:
+            change = database.execute("DELETE FROM devices WHERE alias = ?", (args.alias,))
+        return {"alias": args.alias, "forgotten": bool(change.rowcount)}
+
+    binary = find_adb(args.adb)
+    if not binary:
+        raise AdbError("ADB was not found. Use doctor or pass --adb PATH.")
+    if args.command in {"resolve", "screenshot"}:
+        device = database.execute("SELECT * FROM devices WHERE alias = ?", (args.alias,)).fetchone()
+        if device is None:
+            raise AdbError("Unknown alias. Enroll an explicitly selected device first.")
+        target = resolve_transport(binary, device, args.serial)
+        if args.command == "screenshot":
+            return screenshot(binary, target, args.path.expanduser())
+        return target
+
+    selected = pick_transport(live_transports(binary), args.serial)
+    if selected is None:
+        raise AdbError("The selected serial is not in the device state. Verify with adb devices -l.")
+    serial, transport_id = selected
+    identity = hardware_serial(binary, transport_id)
+    service = enrolled_service(binary, serial)
+    with database:
+        change = database.execute("""
+            INSERT INTO devices (alias, hardware_serial, adb_serial, service) VALUES (?, ?, ?, ?)
+            ON CONFLICT(alias) DO UPDATE SET adb_serial = excluded.adb_serial,
+                service = COALESCE(excluded.service, devices.service)
+            WHERE devices.hardware_serial = excluded.hardware_serial
+        """, (args.alias, identity, serial, service))
+        if not change.rowcount:
+            raise AdbError("This alias belongs to a different device. Choose another alias.")
+        saved = database.execute("SELECT service FROM devices WHERE alias = ?", (args.alias,)).fetchone()
+    return {"alias": args.alias, "adb_serial": serial, "service": saved["service"]}
+
+
+def main():
+    profile = os.environ.get("HERMES_HOME") or os.environ.get("OPENCLAW_STATE_DIR")
+    previous_state = Path.home() / ".hermes" / "android-adb"
+    if profile:
+        state_dir = Path(profile) / "android-adb"
+    elif (previous_state / "devices.sqlite3").is_file():
+        state_dir = previous_state
+    else:
+        state_dir = Path.home() / ".android-adb"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--adb", help="Override the ADB executable with a name or an absolute path")
+    parser.add_argument("--state-dir", type=Path, default=state_dir, help="Alias registry directory")
+    commands = parser.add_subparsers(dest="command", required=True)
+    check = commands.add_parser("doctor", help="Check ADB, device states, and common host issues")
+    check.add_argument("--mode", choices=("usb", "wifi"), default="wifi")
+    commands.add_parser("setup-sdk", help="Install Platform-Tools using the existing Android SDK Manager")
+    bridge = commands.add_parser("bridge-check", help="Check an existing private SSH bridge and its local ADB")
+    bridge.add_argument("ssh_alias")
+    commands.add_parser("list", help="List saved device aliases")
+    enroll = commands.add_parser("enroll", help="Save an explicitly selected, connected device")
+    enroll.add_argument("alias")
+    enroll.add_argument("serial", help="Exact serial from adb devices -l")
+    resolve = commands.add_parser("resolve", help="Reconnect and verify a recorded device")
+    resolve.add_argument("alias")
+    resolve.add_argument("--serial", help="Exact serial of a manually connected transport")
+    image = commands.add_parser("screenshot", help="Save a verified device's screen as a local PNG")
+    image.add_argument("alias")
+    image.add_argument("path", type=Path, help="New PNG file to create")
+    image.add_argument("--serial", help="Exact serial of a manually connected transport")
+    commands.add_parser("forget", help="Remove a device alias from the local registry").add_argument("alias")
+
+    args = parser.parse_args()
+    if hasattr(args, "alias") and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", args.alias):
+        parser.error("Use a device alias with up to 64 lowercase letters, numbers, and hyphens.")
+    try:
+        if args.command == "doctor":
+            result = doctor(find_adb(args.adb), args.mode)
+        elif args.command == "bridge-check":
+            result = bridge_check(args.ssh_alias)
+        elif args.command == "setup-sdk":
+            result = setup_sdk()
+        else:
+            with closing(open_registry(args.state_dir.expanduser())) as database:
+                result = run(args, database)
+    except (AdbError, OSError, sqlite3.Error) as error:
+        parser.exit(1, f"android-adb: {error}\n")
+    print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    main()
