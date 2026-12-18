@@ -119,8 +119,12 @@
                 android:textColor="@color/text_main" android:textSize="17sp"
                 android:thumbTint="@color/switch_thumb" android:trackTint="@color/switch_track" />
             <TextView android:id="@+id/remote_status" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:accessibilityLiveRegion="polite"
+                android:layout_height="wrap_content"
                 android:textColor="@color/text_secondary" android:textSize="14sp" />
+            <Button android:id="@+id/remote_review" style="@style/SetupButton" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="12dp" android:background="@drawable/primary_action"
+                android:text="@string/remote_review_button" android:textColor="@color/primary_action_text"
+                android:filterTouchesWhenObscured="true" android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

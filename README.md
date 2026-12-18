@@ -37,7 +37,7 @@ On Windows PowerShell, use `"$HOME/.hermes/skills/android-adb"` or the equivalen
 
 Start with `/android-adb help me set up my phone`. Follow the phone's authorization prompts in person. Existing paired hosts generally reconnect without a new pairing code when Android debugging stays available.
 
-For an on-phone activity notification while an agent works, ask `/android-adb send me the Agent Activity APK` or [download the signed APK from GitHub](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.4.0/Agent-Activity.apk). The same APK installs on Android 5.0 and later. Open Agent Activity for version-specific setup, Settings shortcuts, and a comparison of what works before and after ADB authorization. [Companion setup guide](references/companion.md) · [Android task guide](references/automation.md)
+For an on-phone activity notification while an agent works, ask `/android-adb send me the Agent Activity APK` or [download the signed APK from GitHub](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.5.0/Agent-Activity.apk). The same APK installs on Android 5.0 and later. Open Agent Activity for version-specific setup, Settings shortcuts, and a comparison of what works before and after ADB authorization. [Companion setup guide](references/companion.md) · [Android task guide](references/automation.md)
 
 ## Host commands
 
@@ -70,4 +70,4 @@ Run the hardware-free test suite with `python3 -m unittest discover -s tests`.
 
 Use the [verified SSH bridge setup](references/secure-sharing.md) to reach one enrolled phone across networks. The phone owner authorizes a short sharing window in Agent Activity. The bridge accepts authenticated, scoped commands and uses the existing local ADB connection to the phone.
 
-For a public hostname with sign-in, see [internet sharing through Cloudflare Access](references/internet-sharing.md). A remote Wi-Fi PC can connect without a separate cellular uplink.
+For an internet-accessible relay on your own PC, see [self-hosted SSH relay setup](references/internet-sharing.md). A remote Wi-Fi PC can reach the relay, and the phone owner compares a verification code and chooses a sharing timer.

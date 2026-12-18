@@ -9,6 +9,7 @@ public final class IndicatorReceiver extends BroadcastReceiver {
     private static final String CLEAR = "com.skillandroid.indicator.CLEAR";
     private static final String REMOTE_CHECK = "com.skillandroid.indicator.REMOTE_CHECK";
     private static final String REMOTE_ACTIVITY = "com.skillandroid.indicator.REMOTE_ACTIVITY";
+    private static final String REMOTE_REQUEST = "com.skillandroid.indicator.REMOTE_REQUEST";
     private static final String VERIFY_SETUP = "com.skillandroid.indicator.VERIFY_SETUP";
 
     @Override
@@ -21,9 +22,21 @@ public final class IndicatorReceiver extends BroadcastReceiver {
             setResultCode(1);
             return;
         }
-        if (REMOTE_CHECK.equals(intent.getAction()) || REMOTE_ACTIVITY.equals(intent.getAction())) {
-            int status = RemoteAccess.availability(context);
-            if (status == 1 && REMOTE_ACTIVITY.equals(intent.getAction())) {
+        String action = intent.getAction();
+        boolean request = REMOTE_REQUEST.equals(action);
+        if (request || REMOTE_CHECK.equals(action) || REMOTE_ACTIVITY.equals(action)) {
+            String token = intent.getStringExtra("proof");
+            if (token == null || !token.matches("[0-9a-f]{64}")) {
+                return;
+            }
+            int status = RemoteAccess.availability(context, token, request);
+            if (status == 1 && request) {
+                String alias = intent.getStringExtra("device");
+                if (alias == null || !alias.matches("[a-z0-9][a-z0-9-]{0,63}")) {
+                    return;
+                }
+                status = RemoteAccess.request(token, alias);
+            } else if (status == 1 && REMOTE_ACTIVITY.equals(action)) {
                 Indicator.show(context, RemoteAccess.NOTICE, false, RemoteAccess.noticeDuration());
             }
             setResultCode(status);

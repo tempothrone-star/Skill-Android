@@ -1,0 +1,36 @@
+# Run a separate OpenSSH instance for the relay. Start on loopback for testing.
+# To deploy, bind this listener to the intended interface and use a firewall.
+Port 2222
+ListenAddress 127.0.0.1
+HostKey /etc/ssh/ssh_host_ed25519_key
+PidFile /run/android-adb-relay.pid
+AuthorizedKeysFile .ssh/authorized_keys
+AllowUsers adb-origin adb-agent
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+AllowAgentForwarding no
+AllowStreamLocalForwarding no
+PermitTunnel no
+PermitTTY no
+PermitUserRC no
+X11Forwarding no
+GatewayPorts no
+MaxSessions 0
+MaxAuthTries 3
+ClientAliveInterval 30
+ClientAliveCountMax 2
+AllowTcpForwarding no
+
+# For additional phones use separate account pairs and a unique loopback port per pair.
+Match User adb-origin
+    AllowTcpForwarding remote
+    PermitListen 127.0.0.1:22422
+    PermitOpen none
+
+Match User adb-agent
+    AllowTcpForwarding local
+    PermitOpen 127.0.0.1:22422
+    PermitListen none

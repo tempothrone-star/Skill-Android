@@ -6,6 +6,7 @@ import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
@@ -16,9 +17,12 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.InputType;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.Switch;
 import android.widget.TextView;
 
@@ -35,6 +39,7 @@ public final class SetupActivity extends Activity {
     private Button preview;
     private Switch remoteSharing;
     private TextView remoteStatus;
+    private Button remoteReview;
     private TextView adbStatus;
     private ScreenStatus displayed;
     private ObjectAnimator pulse;
@@ -89,6 +94,8 @@ public final class SetupActivity extends Activity {
         preview = findViewById(R.id.preview);
         remoteSharing = findViewById(R.id.remote_sharing);
         remoteStatus = findViewById(R.id.remote_status);
+        remoteReview = findViewById(R.id.remote_review);
+        remoteSharing.setFilterTouchesWhenObscured(true);
         adbStatus = findViewById(R.id.adb_status);
         enabled.setOnClickListener(view -> {
             Indicator.preferences(this).edit().putBoolean(Indicator.ENABLED, enabled.isChecked()).apply();
@@ -117,12 +124,9 @@ public final class SetupActivity extends Activity {
                 return;
             }
             remoteSharing.setChecked(false);
-            new AlertDialog.Builder(this).setTitle(R.string.remote_title).setMessage(R.string.remote_confirm)
-                    .setPositiveButton(R.string.remote_start, (dialog, which) -> {
-                        RemoteAccess.start();
-                        render();
-                    }).setNegativeButton(android.R.string.cancel, null).show();
+            chooseRemoteDuration();
         });
+        remoteReview.setOnClickListener(view -> reviewRemoteRequest());
     }
 
     @Override
@@ -150,9 +154,9 @@ public final class SetupActivity extends Activity {
         }
         remoteSharing.setEnabled(canShare);
         remoteSharing.setChecked(RemoteAccess.enabled());
-        int remoteText = !RemoteAccess.supported() ? R.string.remote_version_required : !canShare ? R.string.remote_requirements
-                : RemoteAccess.enabled() ? R.string.remote_on : R.string.remote_off;
-        if (!remoteStatus.getText().equals(getText(remoteText))) {
+        remoteReview.setVisibility(canShare && RemoteAccess.pendingToken() != null ? View.VISIBLE : View.GONE);
+        CharSequence remoteText = remoteStatusText(canShare);
+        if (!remoteStatus.getText().equals(remoteText)) {
             remoteStatus.setText(remoteText);
         }
         if (current != displayed) {
@@ -185,6 +189,76 @@ public final class SetupActivity extends Activity {
     private int statusColor(int resource) {
         return getResources().getColor(resource);
     }
+
+    private CharSequence remoteStatusText(boolean canShare) {
+        if (!RemoteAccess.supported()) {
+            return getText(R.string.remote_version_required);
+        }
+        if (!canShare) {
+            return getText(R.string.remote_requirements);
+        }
+        long seconds = RemoteAccess.remainingSeconds();
+        if (seconds > 0) {
+            return getString(R.string.remote_countdown, RemoteAccess.deviceAlias(), seconds / 60, seconds % 60);
+        }
+        return getText(RemoteAccess.pendingToken() != null ? R.string.remote_pending
+                : RemoteAccess.waiting() ? R.string.remote_waiting : R.string.remote_off);
+    }
+
+    private void chooseRemoteDuration() {
+        EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setHint(R.string.remote_duration_hint);
+        input.setText(Integer.toString(RemoteAccess.minutes()));
+        input.selectAll();
+        FrameLayout content = new FrameLayout(this);
+        int margin = (int) (24 * getResources().getDisplayMetrics().density);
+        content.setPadding(margin, 0, margin, 0);
+        content.addView(input, new FrameLayout.LayoutParams(-1, -2));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.remote_duration_title).setView(content)
+                .setPositiveButton(R.string.remote_wait_button, null).setNegativeButton(android.R.string.cancel, null).show();
+        Button confirm = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+        confirm.setFilterTouchesWhenObscured(true);
+        confirm.setOnClickListener(view -> {
+            int value = readMinutes(input);
+            if (value < 1 || value > 60) {
+                input.setError(getText(R.string.remote_duration_help));
+                return;
+            }
+            RemoteAccess.arm(value);
+            dialog.dismiss();
+            render();
+        });
+    }
+
+    private int readMinutes(EditText input) {
+        try {
+            return Integer.parseInt(input.getText().toString());
+        } catch (NumberFormatException invalid) {
+            return 0;
+        }
+    }
+
+    private void reviewRemoteRequest() {
+        String token = RemoteAccess.pendingToken();
+        if (token == null) {
+            return;
+        }
+        String message = getString(R.string.remote_verify_message, RemoteAccess.deviceAlias(),
+                RemoteAccess.verificationCode(token), RemoteAccess.minutes());
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.remote_verify_title).setMessage(message)
+                .setPositiveButton(R.string.remote_verify_allow, (window, which) -> {
+                    if (!RemoteAccess.approve(token)) {
+                        RemoteAccess.stop(this);
+                    }
+                    render();
+                }).setNegativeButton(R.string.remote_verify_deny, (window, which) -> {
+                    RemoteAccess.stop(this);
+                    render();
+                }).show();
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
+    }
+
 
     private void openSystemPage(String action) {
         try {

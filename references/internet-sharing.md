@@ -1,26 +1,37 @@
-# Reach the Android bridge from a Wi-Fi PC over the internet
+# Host the public SSH relay on your PC
 
-Use a public hostname protected by **Cloudflare Tunnel and Cloudflare Access**. The tunnel connects outbound from the trusted ADB bridge computer near the phone. On the distant PC, `cloudflared` exposes the tunnel at a loopback-only port. The skill still uses SSH to authenticate the original bridge's pinned Ed25519 host key and the agent's restricted client key. Android's wireless debugging remains local between the phone and the nearby bridge. [Cloudflare client-side SSH](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/use-cases/ssh/ssh-cloudflared-authentication/) · [Outbound tunnel](https://developers.cloudflare.com/tunnel/)
+The PC runs a dedicated OpenSSH relay. The bridge near the phone opens a reverse tunnel to it. Hermes reaches that bridge through a separate authenticated relay connection and verifies the bridge's own SSH key inside the tunnel. Android ADB stays on the bridge's local network or USB link. [OpenSSH forwarding](https://man.openbsd.org/ssh) · [Android debugging transports](https://developer.android.com/tools/adb)
 
 ```text
-Wi-Fi PC running Hermes → Cloudflare Access → outbound tunnel → restricted SSH on bridge
-                                                                  │
-                                                      local wireless ADB to Android
+Agent → SSH relay on your PC ← outbound reverse SSH from bridge near Android
+Agent → independently pinned SSH through those tunnels → bridge → local ADB → Android
 ```
 
-The two computers need internet access. Wi-Fi, Ethernet, and cellular connections can be mixed. The phone and the bridge still need a working local ADB connection. A second SIM is only relevant when specifically testing two separate cellular uplinks. [Android Wireless debugging](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi)
+If the relay PC can already reach the phone by local ADB, the relay and bridge may run on that PC as separate SSH instances. If the phone is elsewhere, run a bridge computer beside it. Android 11+ phones can use built-in Wireless debugging on trusted Wi-Fi. Use USB on older Android, or an already-authorized local wireless ADB connection on a trusted network. The companion requires Android 7+ for the verified remote-sharing window. A stock phone on cellular alone still needs an authorized ADB host within reach of a data cable. [Android USB and Wi-Fi setup](https://developer.android.com/tools/adb)
 
-## Set up the public hostname
+## Set up the relay and origin
 
-1. On the nearby bridge, [enroll your phone and set up the dedicated OpenSSH account](secure-sharing.md#set-up-the-bridge-near-the-phone). Use the restricted `authorized_keys` entry for this agent and its fixed phone alias. For this tunnel route, bind the dedicated OpenSSH listener to `127.0.0.1` on the bridge and point the local Cloudflare connector at that address. Keep ADB on the local phone network. Access should use the bridge's dedicated SSH listener, since the restricted key and phone approval are enforced there.
-2. In the owner’s Cloudflare account, choose a subdomain of a domain already managed in Cloudflare, such as `android-bridge.example.com`. Create a self-hosted Cloudflare Access application for that exact hostname and allow only the intended sign-in identity. Create a named Cloudflare Tunnel on the nearby bridge and add a published SSH route for the hostname to `127.0.0.1:22`, or use the dedicated SSH port configured on the bridge. Default-deny Access applies to identities outside the allow policy. This uses outbound connections, so the bridge needs no inbound router port forwarding. [Cloudflare SSH setup](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/use-cases/ssh/ssh-cloudflared-authentication/)
-3. On the remote PC, install `cloudflared`. Start its Access listener in a terminal and leave it running. Substitute your public hostname. Access opens a browser for the authorized user to sign in when needed. [Cloudflare Access TCP command](https://developers.cloudflare.com/cloudflare-one/access-controls/cli-commands/#access-tcp)
+1. On the bridge near the phone, complete [device enrollment and the restricted OpenSSH account](secure-sharing.md#set-up-the-bridge-near-the-phone). Run its dedicated origin SSH listener on loopback, for example `127.0.0.1:2224`, and keep the forced command scoped to one enrolled device. Check the phone locally before testing the relay.
+2. On the relay PC, install OpenSSH Server. Use [`assets/relay-sshd_config.example`](../assets/relay-sshd_config.example) as the configuration for a **separate SSH instance**. Make two dedicated non-admin accounts, `adb-origin` and `adb-agent`, and give each its own Ed25519 public key in `authorized_keys`. Prefix the origin key with `restrict,port-forwarding,permitlisten="127.0.0.1:22422"`. Prefix the agent key with `restrict,port-forwarding,permitopen="127.0.0.1:22422"`. Keep password and interactive authentication disabled. `MaxSessions 0` prevents shells and SFTP. The only reverse listener is the assigned loopback port. [OpenSSH server options](https://man.openbsd.org/sshd_config) · [Authorized key restrictions](https://man.openbsd.org/sshd#AUTHORIZED_KEYS_FILE_FORMAT)
+3. Validate the dedicated configuration with `sshd -t -f PATH_TO_RELAY_CONFIG`, then run it on loopback for testing. For the internet test, choose the relay PC's intended network interface, enable the chosen SSH TCP port in its firewall, and configure any needed router mapping for **that SSH port only**. The public PC needs a reachable address. Carrier NAT, ISP filtering, or a router you can't configure can block inbound access. If the PC has only carrier NAT and cannot obtain a reachable IPv6 address or public IPv4, this relay needs a different internet-reachable host. Keep the bridge's SSH port and all ADB ports local.
+4. Copy the relay's Ed25519 **host public key** to both endpoints. Check its SHA-256 fingerprint with the relay owner through a separate trusted channel. Repeat independently for the origin bridge's key on the agent, since there are two distinct SSH hosts. Keep all private keys on their respective computers.
+
+## Start the two encrypted tunnel legs
+
+On the bridge, create `relay-origin.json`. Set `host` to your relay's public DNS name or IP, `port` to its SSH listener, `user` to `adb-origin`, and the three key settings to this leg's private identity, verified relay host `.pub` file, and verified fingerprint. Add `"relay_slot": 22422` and `"origin_ssh_port": 2224`.
+
+On the agent PC, create `relay-agent.json` with its own restricted identity and `user` set to `adb-agent`. The relay host, relay fingerprint, and `relay_slot` match the bridge's config. Set `"local_port": 22322`. Use absolute paths for key files. The relay helper accepts only numeric ports and uses fixed loopback endpoints for both legs.
 
 ```sh
-cloudflared access tcp --hostname android-bridge.example.com --url 127.0.0.1:22322
+# On the bridge near the phone. Keep the process running.
+python3 scripts/relay_tunnel.py origin --config /absolute/relay-origin.json
+
+# On the agent PC, on Wi-Fi or another internet connection. Keep it running.
+python3 scripts/relay_tunnel.py client --config /absolute/relay-agent.json
 ```
 
-4. Use the [verified SSH client configuration](secure-sharing.md#verify-the-bridge-and-connect) on the remote PC. Set `host` to `127.0.0.1` and `port` to `22322`. Keep the original bridge's independently verified host public key and fingerprint in `host_key_file` and `fingerprint`. Keep the matching restricted client identity in `identity_file`. The public DNS name belongs in the `cloudflared` command. The SSH client connects through the local listener.
-5. On the phone, turn on **Allow remote access** in Agent Activity. From the skill directory on the remote PC, use `python3 scripts/remote_bridge.py client --config /absolute/bridge.json check`, then `inspect` on a screen the phone owner is willing to share. Use `py -3` on Windows. Verify that switching off the phone's remote sharing causes the next `check` to be denied.
+In the agent's existing bridge config, set `host` to `127.0.0.1`, `port` to `22322`, and `device_alias` to the one assigned to this key. Keep its credentials and host pin for the **origin bridge**. Use `py -3` on Windows if needed.
 
-If the client reports an SSH host-key mismatch, compare the original bridge's host key with the owner. If Access repeatedly requests sign-in, check the public hostname's exact Access policy and session. If SSH works but the agent cannot reach the phone, run `troubleshoot` on the bridge to isolate the ADB leg. For a domain-free private option, use the VPN route in [verified SSH sharing](secure-sharing.md).
+On Android, open Agent Activity 1.5 or later, enable the indicator, choose a sharing timer, and tap **Wait for connection**. On the agent PC run `remote_bridge.py client --config PATH pair`. Compare its code with **Review connection** on the phone and approve only when both match. The timer starts on approval. Run `check`, then `inspect` of a screen the owner is willing to share. Switch off remote access and verify that the next `check` is denied.
+
+If a tunnel disconnects, reopen the affected SSH leg. An already approved phone timer remains valid for its original request until the countdown ends or the owner revokes it. After a failed action, inspect the phone before deciding whether to retry. Keep an internet test distinct from a loopback test. A successful loopback test does not verify public DNS, router mapping, or firewall reachability.

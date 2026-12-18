@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import sqlite3
 import subprocess
@@ -24,7 +25,8 @@ from guardrails import SYSTEM_APPROVAL_UI
 from host_tools import AdbError, adb, host_path
 
 
-SSH_COMMAND = "android-adb-bridge-v1"
+SSH_COMMAND = "android-adb-bridge-v2"
+VERSION = 2
 KEY_ALIAS = "android-adb-bridge"
 COMPANION = "com.skillandroid.indicator"
 LOCAL_NETWORKS = tuple(map(ipaddress.ip_network, (
@@ -32,6 +34,8 @@ LOCAL_NETWORKS = tuple(map(ipaddress.ip_network, (
 )))
 PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+\Z")
 RESOURCE = re.compile(r"([A-Za-z0-9_.]+):id/[A-Za-z0-9_.]+\Z")
+ALIAS = re.compile(r"[a-z0-9][a-z0-9-]{0,63}\Z")
+PROOF = re.compile(r"[0-9a-f]{64}\Z")
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 MAX_PNG = 8 * 1024 * 1024
 
@@ -63,7 +67,7 @@ def pinned_host_key(key, expected):
     return f"{KEY_ALIAS} ssh-ed25519 {fields[1]}\n"
 
 
-def ssh_command(config, known_hosts):
+def ssh_options(config, known_hosts):
     ssh = shutil.which("ssh")
     if not ssh:
         raise AdbError("Install the OpenSSH client on the agent host.")
@@ -79,10 +83,14 @@ def ssh_command(config, known_hosts):
             "-o", "GlobalKnownHostsFile=none", "-o", f'UserKnownHostsFile="{host_file}"',
             "-o", f"HostKeyAlias={KEY_ALIAS}", "-o", "HostKeyAlgorithms=ssh-ed25519",
             "-o", "CheckHostIP=no", "-o", "IdentitiesOnly=yes", "-o", "PreferredAuthentications=publickey",
-            "-o", "ClearAllForwardings=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no",
+            "-o", "ForwardAgent=no", "-o", "ForwardX11=no",
             "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=8", "-o", "ServerAliveCountMax=2",
             "-o", "UpdateHostKeys=no", "-i", str(host_path(config["identity_file"]).absolute()),
-            "-l", config["user"], "-p", str(port), "--", bridge_ip(config["host"]), SSH_COMMAND]
+            "-l", config["user"], "-p", str(port)]
+
+
+def ssh_command(config, known_hosts):
+    return [*ssh_options(config, known_hosts), "-o", "ClearAllForwardings=yes", "--", bridge_ip(config["host"]), SSH_COMMAND]
 
 
 def client(config, request):
@@ -106,25 +114,29 @@ def client(config, request):
     if len(done.stdout) > (MAX_PNG * 4 // 3 + 8192):
         raise AdbError("The bridge response exceeded the supported size.")
     response = json.loads(done.stdout)
-    if not isinstance(response, dict) or response.get("version") != 1:
-        raise AdbError("The SSH server did not return an Android bridge v1 response.")
+    if not isinstance(response, dict) or response.get("version") != VERSION:
+        raise AdbError("The SSH server did not return a current Android bridge response. Update the skill on both hosts.")
     if "error" in response:
         raise AdbError(str(response["error"])[:400])
     return response
 
 
-def phone_access(binary, transport, activity=False):
-    action = "REMOTE_ACTIVITY" if activity else "REMOTE_CHECK"
+def phone_access(binary, transport, proof, activity=False, device=None):
+    action = "REMOTE_REQUEST" if device else "REMOTE_ACTIVITY" if activity else "REMOTE_CHECK"
+    extras = ["--es", "proof", proof]
+    if device:
+        extras.extend(["--es", "device", device])
     output = adb(binary, "-t", str(transport), "shell", "am", "broadcast", "--user", "current",
-                 "-n", COMPANION + "/.IndicatorReceiver", "-a", COMPANION + "." + action)
+                 "-n", COMPANION + "/.IndicatorReceiver", "-a", COMPANION + "." + action, *extras)
     match = re.search(r"Broadcast completed: result=(-?\d+)", output)
     code = int(match[1]) if match else 0
     if code != 1:
         raise AdbError({3: "Enable Agent Activity notifications on the phone.",
-                        4: "Open Agent Activity on the phone and authorize a new remote sharing window.",
+                        4: "Start a new sharing timer on the phone and request a connection.",
                         5: "Wake and unlock the phone in person.",
-                        6: "Verified remote sharing requires Android 7 or later. Use local authorized ADB on this device."}
-                       .get(code, "Install and open Agent Activity 1.3 or later on the phone."))
+                        6: "Verified remote sharing requires Android 7 or later. Use local authorized ADB on this device.",
+                        7: "A connection request is waiting for the phone owner to review. A different request cannot replace it."}
+                       .get(code, "Install and open Agent Activity 1.5 or later on the phone."))
 
 
 def parse_request(stdin):
@@ -132,20 +144,26 @@ def parse_request(stdin):
     if len(raw) > 4096:
         raise AdbError("The bridge request is too large.")
     request = json.loads(raw)
-    if not isinstance(request, dict) or type(request.get("version")) is not int or request["version"] != 1:
-        raise AdbError("The bridge expects a v1 request.")
+    if not isinstance(request, dict) or type(request.get("version")) is not int or request["version"] != VERSION:
+        raise AdbError("The bridge expects a current request. Update the skill on both hosts.")
     action = request.get("action")
-    if action in ("check", "inspect", "screenshot") and set(request) == {"version", "action"}:
-        return action, None
-    if action == "tap" and set(request) == {"version", "action", "id"}:
+    device, proof = request.get("device"), request.get("proof")
+    if not isinstance(device, str) or not ALIAS.fullmatch(device) or not isinstance(proof, str) or not PROOF.fullmatch(proof):
+        raise AdbError("The bridge requires the enrolled device alias and a valid session proof.")
+    fields = {"version", "action", "device", "proof"}
+    if action in ("pair", "check", "inspect", "screenshot") and set(request) == fields:
+        return action, None, device, proof
+    if action == "tap" and set(request) == fields | {"id"}:
         identifier = request["id"]
         if isinstance(identifier, str) and len(identifier) <= 250 and RESOURCE.fullmatch(identifier):
-            return action, identifier
-    raise AdbError("This bridge accepts check, inspect, screenshot, or a tap by exact resource ID.")
+            return action, identifier, device, proof
+    raise AdbError("This bridge accepts pair, check, inspect, screenshot, or a tap by exact resource ID.")
 
 
 def bridge_action(args, request):
-    action, identifier = request
+    action, identifier, device, proof = request
+    if device != args.alias:
+        raise AdbError("This SSH key points to a different enrolled device. Confirm the alias with the bridge owner.")
     if action == "tap":
         package = RESOURCE.fullmatch(identifier)[1]
         if package not in args.tap_package or package == COMPANION or package == "android" or package.startswith(
@@ -161,13 +179,16 @@ def bridge_action(args, request):
         if phone is None:
             raise AdbError("The bridge account has no enrolled phone for this key.")
         transport = resolve_transport(binary, phone, None)["transport_id"]
-    phone_access(binary, transport, activity=action != "check")
+    if action == "pair":
+        phone_access(binary, transport, proof, device=device)
+        return {"device_alias": device, "waiting_for_owner": True}
+    phone_access(binary, transport, proof, activity=action != "check")
     if action == "check":
-        return {"ready": True, "tap_packages": args.tap_package}
+        return {"ready": True, "device_alias": device, "tap_packages": args.tap_package}
     screen = inspect_screen(binary, transport)
     if screen["password_field"] or any(SYSTEM_APPROVAL_UI.search(package) for package in screen["packages"]):
         raise AdbError("A protected screen is visible. Ask the phone owner to complete it in person.")
-    phone_access(binary, transport)
+    phone_access(binary, transport, proof)
     if action == "screenshot":
         result = subprocess.run([binary, "-t", str(transport), "exec-out", "screencap", "-p"],
                                 capture_output=True, timeout=18, stdin=subprocess.DEVNULL)
@@ -191,20 +212,41 @@ def bridge_action(args, request):
 
 def serve(args):
     if os.environ.get("SSH_ORIGINAL_COMMAND") != SSH_COMMAND:
-        raise AdbError("SSH must invoke the Android bridge v1 protocol through its forced command.")
+        raise AdbError("SSH must invoke the current Android bridge protocol through its forced command.")
     try:
         request = parse_request(sys.stdin.buffer)
         lock_file = host_path(args.state_dir) / "remote-bridge.sqlite3"
         with closing(sqlite3.connect(lock_file, timeout=4)) as lock:
             lock.execute("BEGIN IMMEDIATE")
             result = bridge_action(args, request)
-        print(json.dumps({"version": 1, **result}))
+        print(json.dumps({"version": VERSION, **result}))
     except AdbError as error:
-        print(json.dumps({"version": 1, "error": str(error).splitlines()[0][:320]}))
+        print(json.dumps({"version": VERSION, "error": str(error).splitlines()[0][:320]}))
     except sqlite3.OperationalError:
-        print(json.dumps({"version": 1, "error": "The bridge is busy or its registry is unavailable. Check the enrolled phone and current state."}))
+        print(json.dumps({"version": VERSION, "error": "The bridge is busy or its registry is unavailable. Check the enrolled phone and current state."}))
     except (ValueError, OSError, subprocess.SubprocessError):
-        print(json.dumps({"version": 1, "error": "The bridge request failed. Check the ADB host and phone state."}))
+        print(json.dumps({"version": VERSION, "error": "The bridge request failed. Check the ADB host and phone state."}))
+
+
+def session_proof(path, start):
+    if start:
+        proof = secrets.token_hex(32)
+        # A renamed private file prevents partially written tokens on an interrupted request.
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w", encoding="ascii") as stage:
+            staged = Path(stage.name)
+            try:
+                stage.write(proof + "\n")
+                stage.close()
+                staged.replace(path)
+            finally:
+                staged.unlink(missing_ok=True)
+        return proof
+    if not path.is_file():
+        raise AdbError("Start a sharing timer on the phone, then run client pair to get a verification code.")
+    proof = path.read_text(encoding="ascii").strip()
+    if not PROOF.fullmatch(proof):
+        raise AdbError("The local session is invalid. Start a new sharing timer and pair again.")
+    return proof
 
 
 def main():
@@ -217,7 +259,8 @@ def main():
     server.add_argument("--tap-package", action="append", default=[])
     remote = commands.add_parser("client", help="Connect to a phone-owner-configured SSH bridge")
     remote.add_argument("--config", type=Path, required=True)
-    remote.add_argument("action", choices=("check", "inspect", "screenshot", "tap"))
+    remote.add_argument("action", choices=("pair", "check", "inspect", "screenshot", "tap"))
+    remote.add_argument("--retry", action="store_true", help="Repeat the pending pair request with the same code")
     remote.add_argument("--id")
     remote.add_argument("--out", type=Path)
     args = parser.parse_args()
@@ -227,13 +270,24 @@ def main():
                 raise AdbError("Use valid Android package names for the tap allowlist.")
             serve(args)
             return
-        request = {"version": 1, "action": args.action}
+        if args.retry and args.action != "pair":
+            raise AdbError("Use --retry only to resend a pending pair request.")
+        config_path = host_path(args.config).absolute()
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        device = config.get("device_alias")
+        if not isinstance(device, str) or not ALIAS.fullmatch(device):
+            raise AdbError("Set device_alias in the client config to the phone alias confirmed by the bridge owner.")
+        proof = session_proof(config_path.with_name(config_path.name + ".session"), args.action == "pair" and not args.retry)
+        request = {"version": VERSION, "action": args.action, "device": device, "proof": proof}
         if args.id:
             request["id"] = args.id
         if (args.action == "tap") != bool(args.id) or (args.action == "screenshot") != bool(args.out):
             raise AdbError("Supply --id for a tap or --out for a screenshot.")
-        config = json.loads(args.config.read_text(encoding="utf-8"))
         response = client(config, request)
+        if args.action == "pair":
+            if response.get("device_alias") != device or response.get("waiting_for_owner") is not True:
+                raise AdbError("The expected phone did not acknowledge the request.")
+            response["verification_code"] = hashlib.sha256(proof.encode("ascii")).hexdigest()[:8].upper()
         if args.out:
             image = base64.b64decode(response.pop("png"), validate=True)
             if not image.startswith(PNG_MAGIC) or len(image) > MAX_PNG:

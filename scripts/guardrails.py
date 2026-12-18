@@ -42,7 +42,8 @@ def review_tap(items, selection, matched, scope, password_field, screen_packages
     evidence = " ".join(labels + ids)
     dismissal = bool(labels or ids) and all(value in DISMISSAL for value in (labels or ids))
 
-    if package == "com.skillandroid.indicator" and ("remote sharing" in ids or "allow for 15 minutes" in labels):
+    if package == "com.skillandroid.indicator" and (set(ids).intersection({"remote sharing", "remote review"}) or
+            set(labels).intersection({"allow for 15 minutes", "approve connection", "wait for connection"})):
         return {"decision": "manual", "reason": "Authorize or revoke the remote sharing window on the phone."}
 
     packages = set(screen_packages) | {item["package"] for item in items}

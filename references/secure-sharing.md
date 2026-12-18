@@ -1,8 +1,8 @@
 # Share a phone through a verified SSH bridge
 
-Use this when Hermes or OpenClaw runs away from the phone. The phone owner authorizes a 15-minute window in **Agent Activity → Allow remote access**. One restricted OpenSSH key can reach one previously enrolled phone. The bridge uses the phone's existing Android ADB pairing or approved USB connection. The phone stays unlocked and awake, and Agent Activity shows a notification when the bridge reads or acts on the screen.
+Use this when Hermes or OpenClaw runs away from the phone. The phone owner chooses a 1–60 minute timer and approves the matching connection code in **Agent Activity → Allow remote access**. One restricted OpenSSH key can reach one previously enrolled phone. The bridge uses the phone's existing Android ADB pairing or approved USB connection. The phone stays unlocked and awake, and Agent Activity shows a notification when the bridge reads or acts on the screen.
 
-For a public hostname that an authorized PC can reach over ordinary Wi-Fi, use the [Cloudflare Access tunnel setup](internet-sharing.md). The SSH client continues to pin the bridge's original host key through the tunnel.
+For a public address that an authorized PC can reach over ordinary Wi-Fi, [host the OpenSSH relay on your PC](internet-sharing.md). The client verifies the relay and the original bridge separately.
 
 ```text
 Hermes or OpenClaw → private VPN + pinned SSH → nearby bridge → Android ADB → phone
@@ -33,22 +33,24 @@ Save the client settings and verified public key privately on the agent host. Us
   "host": "100.90.12.34",
   "port": 22,
   "user": "androidbridge",
+  "device_alias": "my-phone",
   "identity_file": "/absolute/agent-private-key",
   "host_key_file": "/absolute/verified-bridge-host-key.pub",
   "fingerprint": "SHA256:REPLACE_WITH_THE_INDEPENDENTLY_VERIFIED_FINGERPRINT"
 }
 ```
 
-On the phone, open Agent Activity 1.3 or later. Enable activity notifications, scroll to **Share over a verified bridge**, turn on **Allow remote access**, and confirm in person. Open the app or screen the agent needs to inspect. Use the commands below from the skill folder, with `py -3` on Windows.
+Update the skill on both hosts and install Agent Activity 1.5 or later. Enable activity notifications, scroll to **Share over a verified bridge**, turn on **Allow remote access**, enter a duration and tap **Wait for connection**. On the agent host, start `pair`. Tell the owner the returned `device_alias` and eight-character `verification_code`. On the phone, open **Review connection** and approve only when the code and alias match. Then open the app or screen the agent needs to inspect. Use `py -3` on Windows.
 
 ```sh
+python3 scripts/remote_bridge.py client --config /absolute/bridge.json pair
 python3 scripts/remote_bridge.py client --config /absolute/bridge.json check
 python3 scripts/remote_bridge.py client --config /absolute/bridge.json inspect
 python3 scripts/remote_bridge.py client --config /absolute/bridge.json screenshot --out current-screen.png
 python3 scripts/remote_bridge.py client --config /absolute/bridge.json tap --id com.example.authorizedapp:id/open_details
 ```
 
-The server checks the phone's saved identity, live owner opt-in, lock state, and notification permission before each request. It checks access again after inspecting the screen. Raw ADB, interactive shell sessions, and port forwarding are outside the protocol. Authorized taps use the current screen and run once per request. If a connection drops mid-action, inspect the current state before retrying.
+The server checks the expected alias against the key's enrolled device and resolves its saved identity. Every action requires an authenticated SSH transport, the approved proof, an unlocked phone, and notification permission. The proof stays in a private `.session` file beside the client configuration. Keep that directory private and outside shared folders. If the `pair` response is lost, `pair --retry` resends the same proof. A fresh `pair` starts a new proof. Stop the previous window on the phone before starting a new one. Raw ADB and interactive shell commands are outside the bridge protocol.
 
 ## Recover or revoke
 
