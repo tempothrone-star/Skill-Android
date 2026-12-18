@@ -1,14 +1,19 @@
 package com.skillandroid.indicator;
 
 import android.Manifest;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.view.View;
 import android.view.WindowInsets;
@@ -18,15 +23,44 @@ import android.widget.TextView;
 
 public final class SetupActivity extends Activity {
     private static final String ASKED = "notification_permission_asked";
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable updateStatus = this::render;
+    private boolean resumed;
     private Switch enabled;
     private TextView status;
+    private TextView statusDetail;
+    private View statusDot;
     private Button permission;
     private Button preview;
+    private ScreenStatus displayed;
+    private ObjectAnimator pulse;
+
+    private enum ScreenStatus {
+        OFF(R.string.indicator_off, R.string.indicator_off_help, R.color.status_inactive),
+        BLOCKED(R.string.indicator_blocked, R.string.indicator_blocked_help, R.color.status_attention),
+        READY(R.string.indicator_ready, R.string.indicator_ready_help, R.color.status_ready),
+        PREVIEW(R.string.indicator_preview, R.string.indicator_preview_help, R.color.status_active),
+        ACTIVE(R.string.indicator_active, R.string.indicator_active_help, R.color.status_active);
+
+        final int title;
+        final int detail;
+        final int color;
+
+        ScreenStatus(int title, int detail, int color) {
+            this.title = title;
+            this.detail = detail;
+            this.color = color;
+        }
+    }
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.setup);
+        if (getResources().getConfiguration().screenWidthDp >= 600) {
+            View content = findViewById(R.id.setup_content);
+            content.getLayoutParams().width = Math.round(540 * getResources().getDisplayMetrics().density);
+        }
         if (Build.VERSION.SDK_INT >= 35) {
             findViewById(R.id.screen).setOnApplyWindowInsetsListener((view, insets) -> {
                 Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -41,6 +75,8 @@ public final class SetupActivity extends Activity {
         }
         enabled = findViewById(R.id.activity_enabled);
         status = findViewById(R.id.status);
+        statusDetail = findViewById(R.id.status_detail);
+        statusDot = findViewById(R.id.status_dot);
         permission = findViewById(R.id.permission);
         preview = findViewById(R.id.preview);
         enabled.setOnClickListener(view -> {
@@ -53,27 +89,80 @@ public final class SetupActivity extends Activity {
         permission.setOnClickListener(view -> openNotificationPermission());
         preview.setOnClickListener(view -> {
             if (Indicator.allowed(this)) {
-                Indicator.show(this, "preview", true);
+                Indicator.show(this, Indicator.PREVIEW_TAG, true);
             }
             render();
         });
-        findViewById(R.id.developer_options).setOnClickListener(view -> openDeveloperOptions());
+        findViewById(R.id.android_settings).setOnClickListener(view -> startActivity(new Intent(Settings.ACTION_SETTINGS)));
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         render();
     }
 
+    @Override
+    protected void onPause() {
+        resumed = false;
+        handler.removeCallbacks(updateStatus);
+        animateDot(false);
+        super.onPause();
+    }
+
     private void render() {
-        final boolean optedIn = Indicator.preferences(this).getBoolean(Indicator.ENABLED, false);
-        final boolean ready = Indicator.allowed(this);
+        boolean optedIn = Indicator.preferences(this).getBoolean(Indicator.ENABLED, false);
+        ScreenStatus current = screenStatus(optedIn);
         enabled.setChecked(optedIn);
-        status.setText(!optedIn ? R.string.indicator_off : ready ? R.string.indicator_ready : R.string.indicator_blocked);
-        permission.setVisibility(optedIn && !ready ? View.VISIBLE : View.GONE);
-        permission.setText(canAskForPermission() ? R.string.allow_notifications : R.string.notification_settings);
-        preview.setVisibility(optedIn && ready ? View.VISIBLE : View.GONE);
+        if (current != displayed) {
+            status.setText(current.title);
+            statusDetail.setText(current.detail);
+            ((GradientDrawable) statusDot.getBackground().mutate()).setColor(getColor(current.color));
+            permission.setVisibility(current == ScreenStatus.BLOCKED ? View.VISIBLE : View.GONE);
+            preview.setVisibility(current == ScreenStatus.BLOCKED ? View.GONE : View.VISIBLE);
+            preview.setEnabled(current == ScreenStatus.READY);
+            displayed = current;
+        }
+        if (current == ScreenStatus.BLOCKED) {
+            int label = canAskForPermission() ? R.string.allow_notifications : R.string.notification_settings;
+            if (!permission.getText().equals(getText(label))) {
+                permission.setText(label);
+            }
+        }
+        animateDot(resumed && (current == ScreenStatus.ACTIVE || current == ScreenStatus.PREVIEW));
+        handler.removeCallbacks(updateStatus);
+        if (resumed && optedIn) {
+            handler.postDelayed(updateStatus, 1_000);
+        }
+    }
+
+    private ScreenStatus screenStatus(boolean optedIn) {
+        if (!optedIn) {
+            return ScreenStatus.OFF;
+        }
+        if (!Indicator.allowed(this)) {
+            return ScreenStatus.BLOCKED;
+        }
+        switch (Indicator.status(this)) {
+            case RUNNING: return ScreenStatus.ACTIVE;
+            case PREVIEW: return ScreenStatus.PREVIEW;
+            default: return ScreenStatus.READY;
+        }
+    }
+
+    private void animateDot(boolean animate) {
+        if (animate && pulse == null) {
+            pulse = ObjectAnimator.ofFloat(statusDot, "alpha", 1f, 0.4f);
+            pulse.setDuration(850);
+            pulse.setRepeatCount(ValueAnimator.INFINITE);
+            pulse.setRepeatMode(ValueAnimator.REVERSE);
+            pulse.start();
+        } else if (!animate && pulse != null) {
+            pulse.cancel();
+            pulse = null;
+            statusDot.setAlpha(1f);
+        }
     }
 
     private boolean canAskForPermission() {
@@ -109,11 +198,4 @@ public final class SetupActivity extends Activity {
         render();
     }
 
-    private void openDeveloperOptions() {
-        try {
-            startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
-        } catch (ActivityNotFoundException | SecurityException unavailable) {
-            startActivity(new Intent(Settings.ACTION_SETTINGS));
-        }
-    }
 }

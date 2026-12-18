@@ -14,6 +14,8 @@ You can also clone this repository and run `openclaw skills install ./Skill-Andr
 
 **Hermes**
 
+To have Hermes install and verify everything for you, paste the [Hermes installation prompt](HERMES-INSTALL-PROMPT.md) into the target Hermes chat.
+
 Clone or extract this folder as `android-adb` under the active profile's `skills` directory, normally `~/.hermes/skills`.
 
 ```sh
@@ -24,7 +26,7 @@ On Windows PowerShell, use `"$HOME/.hermes/skills/android-adb"` or the equivalen
 
 Start with `/android-adb help me set up my phone`. Follow the phone's authorization prompts in person. Existing paired hosts generally reconnect without a new pairing code when Android debugging stays available.
 
-For an on-phone activity notification while an agent works, ask `/android-adb send me the Agent Activity APK` or [download the signed APK from GitHub](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.1.0/Agent-Activity.apk). Open the file on Android and follow the installer prompts. The [companion setup guide](references/companion.md) covers the phone-side switch and automatic expiry. The [Android task guide](references/automation.md) covers app navigation, system settings, files, and app testing.
+For an on-phone activity notification while an agent works, ask `/android-adb send me the Agent Activity APK` or [download the signed APK from GitHub](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.2.0/Agent-Activity.apk). Open the file on Android and follow the installer prompts. The [companion setup guide](references/companion.md) covers the phone-side switch and automatic expiry. The [Android task guide](references/automation.md) covers app navigation, system settings, files, and app testing.
 
 ## Host commands
 

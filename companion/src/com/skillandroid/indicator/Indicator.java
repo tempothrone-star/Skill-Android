@@ -9,13 +9,17 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Build;
+import android.service.notification.StatusBarNotification;
 
 final class Indicator {
     static final String CHANNEL = "agent_activity";
     static final String ENABLED = "enabled";
+    static final String PREVIEW_TAG = "preview";
     private static final int NOTIFICATION_ID = 1;
     private static final long ACTIVITY_TIMEOUT_MS = 90_000L;
     private static final long PREVIEW_TIMEOUT_MS = 8_000L;
+
+    enum Status { IDLE, PREVIEW, RUNNING }
 
     private Indicator() { }
 
@@ -45,6 +49,21 @@ final class Indicator {
         }
         NotificationChannel channel = notifications.getNotificationChannel(CHANNEL);
         return channel != null && channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
+
+    static Status status(Context context) {
+        Status status = Status.IDLE;
+        for (StatusBarNotification notification : manager(context).getActiveNotifications()) {
+            if (notification.getId() != NOTIFICATION_ID) {
+                continue;
+            }
+            if (PREVIEW_TAG.equals(notification.getTag())) {
+                status = Status.PREVIEW;
+            } else {
+                return Status.RUNNING;
+            }
+        }
+        return status;
     }
 
     static void show(Context context, String session, boolean preview) {

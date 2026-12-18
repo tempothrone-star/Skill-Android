@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="surface">#F2F6F3</color>
+    <color name="panel">#FFFFFF</color>
+    <color name="panel_edge">#DCE7DF</color>
+    <color name="text_main">#153930</color>
+    <color name="text_secondary">#466158</color>
+    <color name="action">#135F4D</color>
+    <color name="action_text">#FFFFFF</color>
+    <color name="action_disabled">#E6EFE9</color>
+    <color name="action_disabled_text">#586D62</color>
+    <color name="secondary_action">#E9F3ED</color>
+    <color name="secondary_ripple">#22135F4D</color>
+    <color name="hero_start">#123C34</color>
+    <color name="hero_end">#0C2926</color>
+    <color name="hero_medallion">#28524A</color>
+    <color name="hero_text">#F0FFF7</color>
+    <color name="hero_detail">#BADAD0</color>
+    <color name="status_inactive">#A2B7AD</color>
+    <color name="status_attention">#FFD483</color>
+    <color name="status_ready">#A4E5C5</color>
+    <color name="status_active">#64F0B5</color>
+    <bool name="dark_system_icons">true</bool>
+</resources>

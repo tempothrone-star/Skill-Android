@@ -10,9 +10,9 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
-RELEASE = "v1.1.0"
+RELEASE = "v1.2.0"
 APK_URL = f"https://github.com/tempothrone-star/Skill-Android/releases/download/{RELEASE}/Agent-Activity.apk"
-APK_SHA256 = "7d3158e25d5fbd94bacccfe17d67730364fd45aef25dfa013a1756677f24a999"
+APK_SHA256 = "40c942deea63ae163097bfe6ffa307007420a965adcd3cfd74a8b8cfc083bd9c"
 MAX_BYTES = 8 * 1024 * 1024
 ASSET_HOSTS = {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 

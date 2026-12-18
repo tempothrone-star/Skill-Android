@@ -1,11 +1,11 @@
 # Agent Activity Android companion
 
-The optional app guides the owner to Android's Developer options and shows a quiet status-bar and notification-shade indicator while Hermes or OpenClaw uses an already authorized ADB connection. The notification includes animated progress in the shade, clears when the task ends, and expires after 90 seconds without a refresh. It contains generic task status. Android controls notification presentation and visibility.
+The optional app guides the owner to Android's Developer options and shows a quiet status-bar and notification-shade indicator while Hermes or OpenClaw uses an already authorized ADB connection. Its activity card shows whether the indicator is off, ready, previewing, or showing an agent task. The notification includes animated progress in the shade, clears when the task ends, and expires after 90 seconds without a refresh. Android controls notification presentation and visibility.
 
 ## Install and turn on the indicator
 
-1. Ask your agent for the APK, or download the signed [Agent Activity 1.1 APK](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.1.0/Agent-Activity.apk) from the project's [GitHub Release](https://github.com/tempothrone-star/Skill-Android/releases/tag/v1.1.0). On Android 7.0 or later, open the downloaded file on the phone and follow Android's installer prompts. [Build instructions](../companion/README.md)
-2. Open **Agent Activity** on the phone. Switch on **Show activity indicator**, allow notifications when prompted, and select **Preview indicator** to see how it appears. Pair ADB separately in Android settings if you have not done so. **Open Developer options** in the companion is a shortcut to those settings.
+1. Ask your agent for the APK, or download the signed [Agent Activity 1.2 APK](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.2.0/Agent-Activity.apk) from the project's [GitHub Release](https://github.com/tempothrone-star/Skill-Android/releases/tag/v1.2.0). On Android 7.0 or later, open the downloaded file on the phone and follow Android's installer prompts. [Build instructions](../companion/README.md)
+2. Open **Agent Activity** on the phone. Switch on **Show activity indicator**, allow notifications when prompted, and select **Preview notification** to see how it appears. If you still need to pair ADB, choose **Open Android settings** and follow the Developer options directions in the app.
 3. In Hermes or OpenClaw, say `/android-adb show activity on my-phone while you work` and specify the task. To check it directly, run the commands below on the paired ADB host, using `py -3` instead of `python3` on Windows.
 
 ```sh

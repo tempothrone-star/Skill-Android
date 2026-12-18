@@ -1,0 +1,16 @@
+# Install Android ADB in Hermes
+
+Copy the text below into the Hermes chat that should use the skill.
+
+```text
+Install the complete android-adb skill from https://github.com/tempothrone-star/Skill-Android.git for my active Hermes Agent profile.
+
+1. Find the active profile's skills directory. Use its HERMES_HOME when configured. For the default profile, use ~/.hermes/skills. Clone the project into the android-adb directory there, keeping SKILL.md, scripts, references, and companion together. For a clean existing checkout of this repository, update with git pull --ff-only. If I have a manual install or local edits, stage the fresh copy and keep a dated backup outside the scanned skills directory before replacing it.
+2. Use skill_view(name="android-adb") to verify Hermes loads the intended copy and can see references, scripts/android_adb.py, and scripts/download_companion.py. If the command is missing from the current session, tell me to run /reload skills. The command to use afterward is /android-adb.
+3. Use the installed skill's download_companion.py helper to fetch and verify the signed Agent Activity APK from GitHub Releases. Send me the verified file when this chat supports attachments, and include the direct release download. Tell me to open the APK on my phone, then open Agent Activity, enable Show activity indicator, and allow notifications if asked.
+4. When I ask to connect a phone, run the skill's doctor on the computer that can reach it. Guide me through Android's own Wireless debugging pairing prompts or USB approval on the phone. Use a private ADB bridge if this Hermes terminal cannot reach the phone directly.
+
+Report the installed path, whether Hermes loaded the skill, and whether the APK download was verified.
+```
+
+[Hermes skills and reload behavior](https://hermesagent.com/docs/user-guide/features/skills)
