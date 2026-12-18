@@ -110,22 +110,32 @@ def mux_directory():
     return base / f"android-adb-mux-{os.getuid()}"
 
 
-def control_path(config, directory=None):
+def control_path(config):
     """Return the private control-socket path for opt-in SSH connection reuse, or None when it is off."""
     if config.get("multiplex") is not True or not mux_supported():
         return None
-    directory = directory or mux_directory()
+    directory = mux_directory()
     directory.mkdir(mode=0o700, exist_ok=True)
     status = directory.lstat()
     if not stat.S_ISDIR(status.st_mode) or status.st_uid != os.getuid() or status.st_mode & 0o077:
         raise AdbError("The SSH connection-reuse folder must be a private directory owned by this account.")
-    # The socket name binds the bridge, account, pinned host key and client key, so a rotated key never reuses an old link.
+    identity_file = host_path(config["identity_file"]).absolute()
+    # Include the file version so replacing credentials at the same path changes the socket.
+    credentials = []
+    for path in (identity_file, Path(f"{identity_file}.pub"), Path(f"{identity_file}-cert.pub")):
+        try:
+            key = path.stat()
+        except FileNotFoundError:
+            if path == identity_file:
+                raise AdbError("Set identity_file to an existing SSH identity before enabling connection reuse.") from None
+            continue
+        credentials.append((str(path), key.st_dev, key.st_ino, key.st_size, key.st_mtime_ns, key.st_ctime_ns))
     identity = json.dumps([config["host"], config.get("port", 22), config["user"], config["fingerprint"],
-                           str(config["identity_file"])])
-    path = directory / hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
-    if len(os.fsencode(path)) > SOCKET_PATH_LIMIT or any(character in str(path) for character in " %\"'\r\n"):
+                           credentials])
+    socket = directory / hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
+    if len(os.fsencode(socket)) > SOCKET_PATH_LIMIT or any(character in str(socket) for character in " %$\"'\r\n"):
         raise AdbError("Use a short, plain temporary folder for SSH connection reuse.")
-    return path
+    return socket
 
 
 def multiplex_options(config):
@@ -276,9 +286,11 @@ def shrink_image(png, options):
                 image.convert("RGB").save(buffer, "JPEG", quality=70, optimize=True)
             else:
                 image.save(buffer, "PNG", optimize=True)
-            info = {"width": image.size[0], "height": image.size[1], "original_width": width, "scaled": True}
+            info = {"width": image.size[0], "height": image.size[1], "original_width": width, "scaled": image is not source}
     except (OSError, ValueError, Image.DecompressionBombError) as error:
         raise AdbError("The bridge could not scale the screenshot.") from error
+    if buffer.tell() > MAX_PNG:
+        return png, "png", {"scaled": False, "note": "The converted screenshot exceeded the size limit. Returned the original PNG."}
     return buffer.getvalue(), kind, info
 
 
@@ -334,24 +346,25 @@ def bridge_action(args, request):
     return tap_element(binary, transport, items, identifier, None, screen_packages=screen["packages"])
 
 
-def audit(args, request, error=None):
+def audit(args, request, outcome):
     """Append one metadata-only line to the owner's audit log. Never records proofs or screen contents."""
     try:
         action, detail, device, _ = request or (None, None, None, None)
         entry = {"time": datetime.now(timezone.utc).isoformat(timespec="seconds"), "action": action,
-                 "device": device, "ok": error is None}
+                 "device": device, "ok": outcome == "success", "outcome": outcome}
         if action == "tap":
             entry["target"] = detail
         elif action == "screenshot" and detail:
             entry["options"] = detail
-        if error is not None:
-            entry["error"] = (str(error).splitlines() or [type(error).__name__])[0][:160]
         path = host_path(args.state_dir) / AUDIT_LOG
-        if path.exists() and path.stat().st_size > AUDIT_LIMIT:
-            path.replace(path.with_name(AUDIT_LOG + ".1"))
-        with os.fdopen(os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8") as log:
-            log.write(json.dumps(entry, separators=(",", ":")) + "\n")
-    except (OSError, ValueError, TypeError, AttributeError):
+        # Each request runs in a separate SSH process. Hold the same lock across rotation and append.
+        with closing(sqlite3.connect(path.with_suffix(".sqlite3"), timeout=1)) as lock:
+            lock.execute("BEGIN IMMEDIATE")
+            if path.exists() and path.stat().st_size >= AUDIT_LIMIT:
+                path.replace(path.with_name(AUDIT_LOG + ".1"))
+            with os.fdopen(os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8") as log:
+                log.write(json.dumps(entry, separators=(",", ":")) + "\n")
+    except (OSError, sqlite3.Error):
         pass  # A full disk or read-only folder must not take the bridge down.
 
 
@@ -374,7 +387,8 @@ def show_audit(args):
 def serve(args):
     if os.environ.get("SSH_ORIGINAL_COMMAND") != SSH_COMMAND:
         raise AdbError("SSH must invoke the current Android bridge protocol through its forced command.")
-    request = outcome = None
+    request = None
+    outcome = "failed"
     try:
         request = parse_request(sys.stdin.buffer)
         lock_file = host_path(args.state_dir) / "remote-bridge.sqlite3"
@@ -382,14 +396,16 @@ def serve(args):
             lock.execute("BEGIN IMMEDIATE")
             result = bridge_action(args, request)
         print(json.dumps({"version": VERSION, **result}))
+        outcome = "success"
     except AdbError as error:
-        outcome = error
+        outcome = "invalid_request" if request is None else "denied"
         print(json.dumps({"version": VERSION, "error": str(error).splitlines()[0][:320]}))
-    except sqlite3.OperationalError as error:
-        outcome = error
+    except sqlite3.OperationalError:
+        outcome = "unavailable"
         print(json.dumps({"version": VERSION, "error": "The bridge is busy or its registry is unavailable. Check the enrolled phone and current state."}))
-    except (ValueError, OSError, subprocess.SubprocessError) as error:
-        outcome = error
+    except (ValueError, OSError, subprocess.SubprocessError):
+        if request is None:
+            outcome = "invalid_request"
         print(json.dumps({"version": VERSION, "error": "The bridge request failed. Check the ADB host and phone state."}))
     finally:
         audit(args, request, outcome)
@@ -447,6 +463,12 @@ def main():
             return
         if args.retry and args.action != "pair":
             raise AdbError("Use --retry only to resend a pending pair request.")
+        if (args.max_width is not None or args.format) and args.action != "screenshot":
+            raise AdbError("Use --max-width and --format only with screenshot.")
+        if args.max_width is not None and not 160 <= args.max_width <= 4096:
+            raise AdbError("Set --max-width to an integer from 160 through 4096.")
+        if (args.action == "tap") != bool(args.id) or (args.action == "screenshot") != bool(args.out):
+            raise AdbError("Supply --id for a tap or --out for a screenshot.")
         config_path = host_path(args.config).absolute()
         config = json.loads(config_path.read_text(encoding="utf-8"))
         if args.action == "disconnect":
@@ -459,14 +481,10 @@ def main():
         request = {"version": VERSION, "action": args.action, "device": device, "proof": proof}
         if args.id:
             request["id"] = args.id
-        if (args.max_width or args.format) and args.action != "screenshot":
-            raise AdbError("Use --max-width and --format only with screenshot.")
-        if args.max_width:
+        if args.max_width is not None:
             request["max_width"] = args.max_width
         if args.format:
             request["format"] = args.format
-        if (args.action == "tap") != bool(args.id) or (args.action == "screenshot") != bool(args.out):
-            raise AdbError("Supply --id for a tap or --out for a screenshot.")
         response = client(config, request)
         if args.action == "pair":
             if response.get("device_alias") != device or response.get("waiting_for_owner") is not True:
@@ -483,7 +501,7 @@ def main():
                 target.write(image)
             response["screenshot"] = str(destination.absolute())
         print(json.dumps(response))
-    except (AdbError, TypeError, KeyError, ValueError, OSError) as error:
+    except (AdbError, TypeError, KeyError, ValueError, OSError, subprocess.SubprocessError) as error:
         parser.exit(1, f"remote bridge: {error}\n")
 
 

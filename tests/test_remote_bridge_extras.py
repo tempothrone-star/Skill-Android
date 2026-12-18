@@ -37,12 +37,17 @@ class ConnectionReuseTests(TestCase):
         self.root = tempfile.TemporaryDirectory(dir="/tmp")
         self.addCleanup(self.root.cleanup)
         self.directory = Path(self.root.name) / "m"
+        self.key = Path(self.root.name) / "client key"
+        self.key.write_text("initial identity")
+
+    def reuse_config(self, **extra):
+        return config(**{"identity_file": str(self.key), "multiplex": True, **extra})
 
     def test_socket_paths_longer_than_the_unix_limit_are_refused(self):
         long_folder = Path(self.root.name) / ("d" * 60)
         with mock.patch.object(bridge, "mux_directory", return_value=long_folder):
             with self.assertRaisesRegex(bridge.AdbError, "short, plain"):
-                bridge.control_path(config(multiplex=True))
+                bridge.control_path(self.reuse_config())
 
     def test_reuse_is_off_by_default_and_changes_nothing(self):
         self.assertIsNone(bridge.control_path(config()))
@@ -52,18 +57,24 @@ class ConnectionReuseTests(TestCase):
 
     def test_enabled_reuse_uses_a_private_socket_bound_to_the_pinned_identity(self):
         with mock.patch.object(bridge, "mux_directory", return_value=self.directory):
-            first = bridge.control_path(config(multiplex=True))
-            rotated = bridge.control_path(config(multiplex=True, fingerprint="SHA256:other"))
-            other_key = bridge.control_path(config(multiplex=True, identity_file="second key"))
-            options = bridge.multiplex_options(config(multiplex=True, multiplex_seconds=30))
-        self.assertEqual(len({first, rotated, other_key}), 3)
+            first = bridge.control_path(self.reuse_config())
+            rotated_host = bridge.control_path(self.reuse_config(fingerprint="SHA256:other"))
+            options = bridge.multiplex_options(self.reuse_config(multiplex_seconds=30))
+            rotated = self.key.with_name("replacement")
+            rotated.write_text("replacement identity")
+            rotated.replace(self.key)
+            rotated_client = bridge.control_path(self.reuse_config())
+            self.key.unlink()
+            with self.assertRaisesRegex(bridge.AdbError, "existing SSH identity"):
+                bridge.control_path(self.reuse_config())
+        self.assertEqual(len({first, rotated_host, rotated_client}), 3)
         self.assertEqual(self.directory.stat().st_mode & 0o777, 0o700)
         self.assertEqual(options, ["-o", "ControlMaster=auto", "-o", f"ControlPath={first}", "-o", "ControlPersist=30"])
 
     def test_ssh_command_still_ends_with_the_constant_remote_command(self):
         with mock.patch.object(bridge.shutil, "which", return_value="ssh"), \
                 mock.patch.object(bridge, "mux_directory", return_value=self.directory):
-            args = bridge.ssh_command(config(multiplex=True), Path("known hosts"))
+            args = bridge.ssh_command(self.reuse_config(), Path("known hosts"))
         self.assertIn("ControlMaster=auto", args)
         self.assertIn("StrictHostKeyChecking=yes", args)
         self.assertEqual(args[-2:], ["100.90.12.34", bridge.SSH_COMMAND])
@@ -73,12 +84,12 @@ class ConnectionReuseTests(TestCase):
         os.chmod(self.directory, 0o755)
         with mock.patch.object(bridge, "mux_directory", return_value=self.directory):
             with self.assertRaisesRegex(bridge.AdbError, "private directory"):
-                bridge.control_path(config(multiplex=True))
+                bridge.control_path(self.reuse_config())
         os.chmod(self.directory, 0o700)
         with mock.patch.object(bridge, "mux_directory", return_value=self.directory):
             for seconds in (5, 601, "60", True):
                 with self.assertRaisesRegex(bridge.AdbError, "multiplex_seconds"):
-                    bridge.multiplex_options(config(multiplex=True, multiplex_seconds=seconds))
+                    bridge.multiplex_options(self.reuse_config(multiplex_seconds=seconds))
 
     def test_reuse_stays_off_where_the_platform_cannot_share_connections(self):
         with mock.patch.object(bridge, "mux_supported", return_value=False):
@@ -89,7 +100,7 @@ class ConnectionReuseTests(TestCase):
         key = Path(self.root.name) / "host.pub"
         key.write_text("ssh-ed25519 " + base64.b64encode(public).decode(), encoding="ascii")
         fingerprint = "SHA256:" + base64.b64encode(hashlib.sha256(public).digest()).decode().rstrip("=")
-        return config(host_key_file=str(key), fingerprint=fingerprint, multiplex=True, **extra)
+        return self.reuse_config(host_key_file=str(key), fingerprint=fingerprint, **extra)
 
     def test_a_stale_shared_connection_is_retried_once_for_read_only_actions(self):
         stale = SimpleNamespace(returncode=255, stdout=b"", stderr=b"mux_client_request_session: read from master failed")
@@ -119,7 +130,7 @@ class ConnectionReuseTests(TestCase):
         with mock.patch.object(bridge.shutil, "which", return_value="ssh"), \
                 mock.patch.object(bridge, "mux_directory", return_value=self.directory), \
                 mock.patch.object(bridge.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
-            self.assertTrue(bridge.disconnect(config(multiplex=True))["disconnected"])
+            self.assertTrue(bridge.disconnect(self.reuse_config())["disconnected"])
         self.assertIn("exit", run.call_args[0][0])
 
 
@@ -178,6 +189,7 @@ class ScreenshotOptionTests(TestCase):
         self.assertLess(len(small), len(original))
         narrow, _, info = bridge.shrink_image(png(300, 600), {"max_width": 540})
         self.assertEqual(info["width"], 300)  # never upscaled
+        self.assertFalse(info["scaled"])
 
 
 class AuditLogTests(TestCase):
@@ -191,22 +203,22 @@ class AuditLogTests(TestCase):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
     def test_entries_record_metadata_but_never_the_proof_or_screen_data(self):
-        bridge.audit(self.args, ("tap", "com.example.app:id/open", "my-phone", PROOF))
-        bridge.audit(self.args, ("screenshot", {"max_width": 720}, "my-phone", PROOF), bridge.AdbError("A protected screen is visible.\nmore"))
+        bridge.audit(self.args, ("tap", "com.example.app:id/open", "my-phone", PROOF), "success")
+        bridge.audit(self.args, ("screenshot", {"max_width": 720}, "my-phone", PROOF), "denied")
         first, second = self.entries()
         self.assertEqual((first["action"], first["target"], first["ok"]), ("tap", "com.example.app:id/open", True))
-        self.assertEqual((second["ok"], second["error"], second["options"]), (False, "A protected screen is visible.", {"max_width": 720}))
+        self.assertEqual((second["ok"], second["outcome"], second["options"]), (False, "denied", {"max_width": 720}))
         self.assertNotIn(PROOF, self.log.read_text())
         if POSIX:
             self.assertEqual(self.log.stat().st_mode & 0o777, 0o600)
 
     def test_the_log_rotates_and_failures_never_raise(self):
         self.log.write_text("x" * (bridge.AUDIT_LIMIT + 1))
-        bridge.audit(self.args, ("check", None, "my-phone", PROOF))
+        bridge.audit(self.args, ("check", None, "my-phone", PROOF), "success")
         self.assertTrue(self.log.with_name(bridge.AUDIT_LOG + ".1").is_file())
         self.assertEqual(len(self.entries()), 1)
-        bridge.audit(SimpleNamespace(state_dir="/nonexistent/folder"), ("check", None, "my-phone", PROOF))
-        bridge.audit(self.args, None)
+        bridge.audit(SimpleNamespace(state_dir=self.log / "missing"), ("check", None, "my-phone", PROOF), "failed")
+        bridge.audit(self.args, None, "invalid_request")
 
     def test_serve_logs_successes_failures_and_parse_errors(self):
         def run(payload, action=None):
@@ -220,16 +232,17 @@ class AuditLogTests(TestCase):
 
         good = json.dumps({"version": 2, "action": "check", "device": "my-phone", "proof": PROOF}).encode()
         self.assertTrue(run(good)["ready"])
-        self.assertIn("error", run(good, action=bridge.AdbError("Wake and unlock the phone in person.")))
+        self.assertIn("error", run(good, action=bridge.AdbError(f"Unexpected diagnostic with proof {PROOF}")))
         self.assertIn("error", run(b'{"version": 2, "action": "shell"}'))
         ok, denied, malformed = self.entries()
         self.assertEqual((ok["ok"], denied["ok"], malformed["ok"]), (True, False, False))
-        self.assertEqual(denied["error"], "Wake and unlock the phone in person.")
+        self.assertEqual(denied["outcome"], "denied")
+        self.assertNotIn(PROOF, self.log.read_text())
         self.assertIsNone(malformed["action"])
 
     def test_the_owner_can_read_the_recent_entries(self):
         for _ in range(3):
-            bridge.audit(self.args, ("check", None, "my-phone", PROOF))
+            bridge.audit(self.args, ("check", None, "my-phone", PROOF), "success")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             bridge.show_audit(SimpleNamespace(state_dir=self.root.name, tail=2))
