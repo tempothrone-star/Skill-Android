@@ -1,0 +1,17 @@
+# Build Agent Activity
+
+Agent Activity is a plain Android app with no external app libraries. It supports Android 8.0 and later. Install a JDK with `javac`, Python 3.9+, Android SDK Platform 36, and Build Tools 36.0.0. Set `ANDROID_HOME` or pass `--sdk` with the SDK directory.
+
+Build an unsigned APK for inspection or your existing signing process.
+
+```sh
+python3 companion/build_apk.py --out Agent-Activity-unsigned.apk
+```
+
+Build a signed APK using a keystore you control. The script runs `apksigner verify` before writing the APK. Omit `ANDROID_ADB_KEYSTORE_PASSWORD` to let the signing tool prompt in your terminal. Reuse your signing key to update an existing installation.
+
+```sh
+python3 companion/build_apk.py --out Agent-Activity.apk --keystore your-keystore.p12 --key-alias your-alias
+```
+
+See [phone setup and verification](../references/companion.md) for use with the skill.

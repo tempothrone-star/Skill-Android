@@ -1,6 +1,6 @@
 # Android ADB for Hermes and OpenClaw
 
-One skill for pairing, reconnecting, and using authorized Android devices. It includes Platform-Tools setup, diagnostics, portable screenshots, and a private bridge option for 4G/5G or Bluetooth-tethered locations.
+One skill for pairing, reconnecting, and operating authorized Android devices. It includes UI inspection and taps by label or ID, Platform-Tools diagnostics, portable screenshots, and a private bridge for 4G/5G or Bluetooth-tethered locations.
 
 ## Install
 
@@ -24,6 +24,8 @@ On Windows PowerShell, use `"$HOME/.hermes/skills/android-adb"` or the equivalen
 
 Start with `/android-adb help me set up my phone`. Follow the phone's authorization prompts in person. Existing paired hosts generally reconnect without a new pairing code when Android debugging stays available.
 
+For an on-phone activity notification while an agent works, install the optional **Agent Activity** companion. Its [setup guide](references/companion.md) explains the notice, automatic expiry, and phone-side switch. The [Android task guide](references/automation.md) covers app navigation, system settings, files, and app testing.
+
 ## Host commands
 
 Run from the skill folder using Python 3.9+. On Windows replace `python3` with `py -3` or `python`.
@@ -34,6 +36,8 @@ python3 scripts/android_adb.py doctor --mode usb
 python3 scripts/android_adb.py setup-sdk
 python3 scripts/android_adb.py enroll my-phone "EXACT_SERIAL_FROM_ADB_DEVICES"
 python3 scripts/android_adb.py resolve my-phone
+python3 scripts/android_adb.py inspect my-phone
+python3 scripts/android_adb.py tap-node my-phone --label "Exact label"
 python3 scripts/android_adb.py screenshot my-phone new-screen.png
 python3 scripts/android_adb.py bridge-check android-host
 ```

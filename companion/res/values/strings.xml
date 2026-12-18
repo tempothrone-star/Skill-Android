@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Agent Activity</string>
+    <string name="title">See when your agent is working</string>
+    <string name="summary">Show a notification when Hermes or OpenClaw runs a task on this phone.</string>
+    <string name="indicator_switch">Show activity indicator</string>
+    <string name="indicator_off">Indicator off</string>
+    <string name="indicator_ready">Ready for the next agent task</string>
+    <string name="indicator_blocked">Allow notifications to show activity</string>
+    <string name="allow_notifications">Allow notifications</string>
+    <string name="notification_settings">Notification settings</string>
+    <string name="preview">Preview indicator</string>
+    <string name="pairing_title">Connect this phone</string>
+    <string name="pairing_help">In Developer options, turn on Wireless debugging. On a trusted network, choose Pair device with pairing code and enter the code at the ADB computer. For a cable connection, turn on USB debugging and approve the computer on this phone.</string>
+    <string name="developer_options">Open Developer options</string>
+    <string name="developer_options_help">If Developer options is missing, tap Build number seven times in Settings. You can then add the Wireless debugging tile in Quick Settings.</string>
+    <string name="channel_name">Agent automation</string>
+    <string name="active_title">Agent is working on this phone</string>
+    <string name="active_summary">An Android task is in progress.</string>
+    <string name="preview_title">Agent activity preview</string>
+    <string name="preview_summary">This preview clears automatically.</string>
+</resources>

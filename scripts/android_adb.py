@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import time
 
+from device_actions import automation_indicator, inspect_screen, tap_element
 from host_tools import AdbError, adb, bridge_check, doctor, find_adb, setup_sdk
 
 
@@ -160,13 +161,27 @@ def run(args, database):
     binary = find_adb(args.adb)
     if not binary:
         raise AdbError("ADB was not found. Use doctor or pass --adb PATH.")
-    if args.command in {"resolve", "screenshot"}:
+    if args.command in {"resolve", "screenshot", "inspect", "tap-node", "indicator"}:
         device = database.execute("SELECT * FROM devices WHERE alias = ?", (args.alias,)).fetchone()
         if device is None:
             raise AdbError("Unknown alias. Enroll an explicitly selected device first.")
         target = resolve_transport(binary, device, args.serial)
+        transport_id = target["transport_id"]
         if args.command == "screenshot":
             return screenshot(binary, target, args.path.expanduser())
+        if args.command == "indicator":
+            return automation_indicator(binary, transport_id, args.operation, args.session)
+        if args.command in {"inspect", "tap-node"}:
+            screen = inspect_screen(binary, transport_id)
+            items = screen["elements"]
+            if args.command == "tap-node":
+                return tap_element(binary, transport_id, items, args.id, args.label)
+            return {"packages": screen["packages"], "element_count": len(items), "elements": [
+                {**{key: value for key, value in node.items() if key != "target"},
+                 "text": node["text"][:200], "description": node["description"][:200],
+                 "tap_center": node["target"]["center"] if node["target"] else None}
+                for node in items[:args.limit]
+            ]}
         return target
 
     selected = pick_transport(live_transports(binary), args.serial)
@@ -217,11 +232,33 @@ def main():
     image.add_argument("alias")
     image.add_argument("path", type=Path, help="New PNG file to create")
     image.add_argument("--serial", help="Exact serial of a manually connected transport")
+    inspect = commands.add_parser("inspect", help="Read visible Android UI elements")
+    inspect.add_argument("alias")
+    inspect.add_argument("--serial", help="Exact serial of a manually connected transport")
+    inspect.add_argument("--limit", type=int, default=60, choices=range(1, 201), metavar="1–200")
+    tap = commands.add_parser("tap-node", help="Tap one enabled UI element by exact ID or label")
+    tap.add_argument("alias")
+    tap.add_argument("--serial", help="Exact serial of a manually connected transport")
+    selector = tap.add_mutually_exclusive_group(required=True)
+    selector.add_argument("--id", help="Exact Android resource ID")
+    selector.add_argument("--label", help="Exact visible label or accessibility description")
+    indicator = commands.add_parser("indicator", help="Show or clear the optional Android activity notification")
+    indicator.add_argument("alias")
+    indicator.add_argument("operation", choices=("start", "refresh", "stop"))
+    indicator.add_argument("--session", help="Session token returned by start")
+    indicator.add_argument("--serial", help="Exact serial of a manually connected transport")
     commands.add_parser("forget", help="Remove a device alias from the local registry").add_argument("alias")
 
     args = parser.parse_args()
     if hasattr(args, "alias") and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", args.alias):
         parser.error("Use a device alias with up to 64 lowercase letters, numbers, and hyphens.")
+    if args.command == "tap-node" and not (args.id or args.label or "").strip():
+        parser.error("Supply a nonempty resource ID or label.")
+    if args.command == "indicator":
+        if args.operation != "start" and not args.session:
+            parser.error("Refresh and stop require the session token returned by start.")
+        if args.session and not re.fullmatch(r"[0-9a-f]{16}", args.session):
+            parser.error("Use the 16-character hexadecimal indicator session token.")
     try:
         if args.command == "doctor":
             result = doctor(find_adb(args.adb), args.mode)

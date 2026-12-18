@@ -1,2 +1,7 @@
 __pycache__/
 *.pyc
+*.apk
+*.idsig
+*.jks
+*.keystore
+*.p12
