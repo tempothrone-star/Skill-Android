@@ -52,9 +52,33 @@ python3 scripts/remote_bridge.py client --config /absolute/bridge.json tap --id 
 
 The server checks the expected alias against the key's enrolled device and resolves its saved identity. Every action requires an authenticated SSH transport, the approved proof, an unlocked phone, and notification permission. The proof stays in a private `.session` file beside the client configuration. Keep that directory private and outside shared folders. If the `pair` response is lost, `pair --retry` resends the same proof. A fresh `pair` starts a new proof. Stop the previous window on the phone before starting a new one. Raw ADB and interactive shell commands are outside the bridge protocol.
 
+## Faster, smaller, and auditable requests
+
+These are optional. The default behavior above is unchanged.
+
+**Reuse one SSH connection (macOS and Linux agent hosts).** Every request normally opens a new SSH connection. On a slow 4G or Bluetooth uplink that handshake dominates. Add `"multiplex": true` to the client config to keep one authenticated connection open between requests, and optionally `"multiplex_seconds": 120` (10 to 600) for how long it stays open when idle.
+
+```json
+{ "host": "100.90.12.34", "user": "androidbridge", "device_alias": "my-phone", "multiplex": true, "multiplex_seconds": 120 }
+```
+
+- The shared connection is authenticated once with the same pinned host key and restricted key. Its control socket lives in a private `0700` folder, and its name is bound to the host, account, pinned fingerprint and client key, so a rotated key never reuses an old connection.
+- Every request still needs the phone-side approval, an unlocked phone and an active sharing window. Turning off remote access in Agent Activity takes effect immediately.
+- **Revoking by removing the `authorized_keys` entry waits for the idle timer**, because the open connection was already authenticated. Run `client --config CONFIG disconnect` to close it now, or keep `multiplex_seconds` short.
+- A stale shared connection is dropped and retried once, only for `check`, `inspect` and `screenshot`. A `tap` or `pair` is never repeated automatically.
+- Windows OpenSSH cannot share connections, so the setting is ignored there.
+
+**Smaller screenshots.** `screenshot --out FILE --max-width 720 --format jpeg` asks the bridge to downscale and re-encode before sending. JPEG is typically many times smaller than PNG for UI screens. This needs [Pillow](https://pypi.org/project/pillow/) on the bridge (`python3 -m pip install pillow`); without it the bridge returns the full PNG and says so. `--max-width` accepts 160 to 4096 and never upscales. Use `.png` or `.jpg` as the file name to match `--format`; the response reports the format actually returned.
+
+**Audit log.** The bridge appends one JSON line per request to `bridge-audit.log` in its state directory (mode `0600`, rotated at 512 KiB to `bridge-audit.log.1`). It records the time, action, device alias, tap target and outcome. It never records the session proof or screen contents. Logging is best effort and never blocks a request. The bridge owner reviews it with:
+
+```sh
+python3 scripts/remote_bridge.py audit --state-dir /absolute/private-state --tail 50
+```
+
 ## Recover or revoke
 
 - **SSH cannot connect.** Run `tailscale status` or the equivalent on both endpoints. Verify the VPN route and firewall grant. The [troubleshooter](troubleshooting.md) can check ADB locally on the bridge. Use `client check` as the end-to-end check for a restricted SSH key.
 - **Host key or client key rejected.** Compare the Ed25519 host fingerprint with the bridge owner. Check the dedicated account, key file permissions, and its restricted `authorized_keys` line. Keep strict host verification enabled.
 - **Phone approval expired or the phone locked.** Wake and unlock it in person. Check the companion switch and allow a new window when ready. If Android kills the app process, the window closes. The phone owner can turn the switch off at any time to stop new requests.
-- **Revoke the client.** Turn off remote access on the phone, remove that client's entry from `authorized_keys`, and remove its private-network access. Finish any in-flight command by checking the current phone state. To revoke the separate ADB trust, use Android's debugging settings. [ADB revocation](setup.md)
+- **Revoke the client.** Turn off remote access on the phone, remove that client's entry from `authorized_keys`, and remove its private-network access. If `multiplex` was on, also run `client disconnect` on the agent host or wait out `multiplex_seconds`. Finish any in-flight command by checking the current phone state. To revoke the separate ADB trust, use Android's debugging settings. [ADB revocation](setup.md)
