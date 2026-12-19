@@ -72,7 +72,7 @@ To run the watcher after a PC restart, follow the [startup instructions for Linu
 
 ## Share a phone remotely
 
-For approved UI navigation with the cable unplugged and ADB off, use [app sharing without ADB](references/app-sharing.md). The phone owner opens an encrypted invitation for one app and approves a timed session.
+For approved UI navigation with the cable unplugged and ADB off, use [app sharing without ADB](references/app-sharing.md). The phone owner opens an encrypted invitation for one app and approves a timed session. For mobile data, `app_bridge.py network-check` checks public reachability prerequisites and `serve --publish auto` selects global IPv6 or requests a temporary router forwarding rule.
 
 Use the [verified SSH bridge setup](references/secure-sharing.md) to reach one enrolled phone across networks. The phone owner authorizes a short sharing window in Agent Activity. The bridge accepts authenticated, scoped commands and uses the existing local ADB connection to the phone.
 

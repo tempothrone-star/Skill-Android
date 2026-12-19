@@ -2,12 +2,14 @@
 """Run a timed, owner-approved Agent Activity session without ADB."""
 
 import argparse
+from contextlib import ExitStack
 import hashlib
 import ipaddress
 import json
 import re
 import secrets
 import shutil
+import signal
 import socket
 import ssl
 import struct
@@ -15,6 +17,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from app_network import find_public_route
 from remote_bridge import ALIAS, COMPANION, PACKAGE, RESOURCE
 
 
@@ -62,6 +65,8 @@ def listener(host, port):
     address = ipaddress.ip_address(host)
     server = socket.socket(socket.AF_INET6 if address.version == 6 else socket.AF_INET, socket.SOCK_STREAM)
     try:
+        if address.version == 6:
+            server.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
         server.bind((str(address), port))
         server.listen(4)
     except OSError:
@@ -149,14 +154,23 @@ def relay_commands(control, phone, secret, ids, deadline):
 
 
 def serve(args):
-    host = args.host or args.bind
-    if not re.fullmatch(r"[a-zA-Z0-9.:%-]{1,253}", host):
+    if args.publish and args.host:
+        raise ValueError("Omit --host with --publish. The helper supplies the public endpoint.")
+    if args.publish and args.port not in (None, 0) and args.port < 1024:
+        raise ValueError("Use --port 0 or an unprivileged port for app sharing.")
+    if args.host and not re.fullmatch(r"[a-zA-Z0-9.:%-]{1,253}", args.host):
         raise ValueError("Use a DNS name or a literal IP address for the phone endpoint.")
     if not ALIAS.fullmatch(args.alias) or not PACKAGE.fullmatch(args.package) or args.package == COMPANION:
         raise ValueError("Use a device alias and an approved app package.")
     ids = list(dict.fromkeys(args.tap_id))
     if len(ids) > 16 or any(not RESOURCE.fullmatch(i) or not i.startswith(args.package + ":id/") or len(i) > 250 for i in ids):
         raise ValueError("Provide up to 16 exact resource IDs from the approved app.")
+    if args.router and args.publish not in ("upnp", "auto"):
+        raise ValueError("Use --router with --publish upnp or --publish auto.")
+    route = find_public_route(args.publish, args.bind, args.router) if args.publish else None
+    bind = route.local_addr if route else args.bind or "127.0.0.1"
+    host = route.public_addr if route else args.host or bind
+    port = args.port if args.port is not None else 0 if route else 9443
     directory = args.state_dir.expanduser().absolute()
     directory.mkdir(mode=0o700)
     invitation = directory / "invitation.json"
@@ -164,8 +178,13 @@ def serve(args):
     try:
         tls, fingerprint = make_certificate(directory)
         ticket, secret = secrets.token_hex(32), secrets.token_hex(32)
-        with listener(args.bind, args.port) as endpoint, listener("127.0.0.1", 0) as control:
-            invite_data = json.dumps({"version": 1, "host": host, "port": endpoint.getsockname()[1],
+        with ExitStack() as connections:
+            endpoint = connections.enter_context(listener(bind, port))
+            control = connections.enter_context(listener("127.0.0.1", 0))
+            port = endpoint.getsockname()[1]
+            if route:
+                connections.enter_context(route.publish(port, INVITE_WAIT + args.minutes * 60 + 30))
+            invite_data = json.dumps({"version": 1, "host": host, "port": port,
                                       "fingerprint": fingerprint, "ticket": ticket, "alias": args.alias,
                                       "package": args.package, "ids": ids, "minutes": args.minutes}).encode("ascii")
             invitation.write_bytes(invite_data)
@@ -173,7 +192,10 @@ def serve(args):
             controller.write_text(json.dumps({"port": control.getsockname()[1], "secret": secret}), encoding="ascii")
             controller.chmod(0o600)
             code = hashlib.sha256(invite_data).hexdigest()[:8].upper()
-            print(json.dumps({"invite": str(invitation), "verification_code": code, "alias": args.alias}), flush=True)
+            details = {"invite": str(invitation), "verification_code": code, "alias": args.alias}
+            if route:
+                details["public_route"] = {**route.report(), "port": port}
+            print(json.dumps(details), flush=True)
             with wait_for_phone(endpoint, tls, ticket) as phone:
                 endpoint.close()
                 invitation.unlink(missing_ok=True)
@@ -202,9 +224,12 @@ def main():
     commands = parser.add_subparsers(dest="mode", required=True)
     server = commands.add_parser("serve", help="Create a private invitation for one phone and start listening")
     server.add_argument("--state-dir", required=True, type=Path, help="New private per-session directory")
-    server.add_argument("--bind", default="127.0.0.1", help="The local interface address to listen on")
+    server.add_argument("--bind", help="The local interface address to listen on")
     server.add_argument("--host", help="The DNS name or IP the phone will use")
-    server.add_argument("--port", type=int, default=9443)
+    server.add_argument("--port", type=int, help="Listener port (9443 locally, automatic with --publish)")
+    methods = ("auto", "ipv6", "upnp")
+    server.add_argument("--publish", choices=methods, help="Use a public IPv6 address or forward only this TLS listener")
+    server.add_argument("--router", help="Use this private router address for UPnP instead of the default gateway")
     server.add_argument("--alias", required=True)
     server.add_argument("--package", required=True, help="The one app package to share")
     server.add_argument("--tap-id", action="append", default=[], help="One exact approved resource ID, repeatable")
@@ -213,12 +238,20 @@ def main():
     remote.add_argument("--state-dir", required=True, type=Path)
     remote.add_argument("action", choices=("check", "inspect", "tap", "stop"))
     remote.add_argument("--id", help="The exact approved resource ID for tap")
+    check = commands.add_parser("network-check", help="Detect a public route without creating a forwarding rule")
+    check.add_argument("--method", choices=methods, default="auto")
+    check.add_argument("--bind", help="Use this local interface address")
+    check.add_argument("--router", help="Use this private router address for UPnP")
     args = parser.parse_args()
     try:
         if args.mode == "serve":
-            if not 0 <= args.port <= 65535:
+            if args.port is not None and not 0 <= args.port <= 65535:
                 raise ValueError("Use a port from 0 through 65535.")
             serve(args)
+        elif args.mode == "network-check":
+            if args.router and args.method == "ipv6":
+                raise ValueError("Use --router with --method upnp or --method auto.")
+            print(json.dumps(find_public_route(args.method, args.bind, args.router).report()))
         else:
             if (args.action == "tap") != (args.id is not None):
                 raise ValueError("Supply --id only for a tap.")
@@ -229,5 +262,10 @@ def main():
         parser.exit(1, f"app bridge: {error}\n")
 
 
+def stop_on_term(signum, frame):
+    raise KeyboardInterrupt
+
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, stop_on_term)
     main()

@@ -17,7 +17,22 @@ python3 scripts/app_bridge.py serve --state-dir /private/app-session-1 \
 
 Set `--bind` to the agent host’s exact interface address. If the phone will dial another address or DNS name, pass it as `--host`. The helper prints the path to `invitation.json` and the confirmation code. Give the file privately to the phone owner, for example through an existing trusted file-transfer method. The invitation contains a one-use credential. Delete the phone’s copy after the session and make a fresh invitation for the next one.
 
-For a test on the same trusted Wi-Fi, use the PC’s LAN address directly. Across networks, the phone opens an outbound TLS connection to the host. Its dedicated port must be reachable from the phone over the internet, or both endpoints must have access to an approved private network. For public use, map only that TLS port. A non-public router WAN address may require upstream forwarding or an internet-reachable host. The app verifies the exact TLS certificate from the invitation before transmitting its credential. The local controller binds to loopback and requires a separate session credential.
+For a test on the same trusted Wi-Fi, use the PC’s LAN address directly. Across networks, the phone opens an outbound TLS connection to the host. Its dedicated port must be reachable from the phone over the internet, or both endpoints must have access to an approved private network. The app verifies the exact TLS certificate from the invitation before transmitting its credential. The local controller binds to loopback and requires a separate session credential.
+
+## Publish for a phone on mobile data
+
+Run `network-check` first. It checks the PC’s global IPv6 route and can query the local router over UPnP. It leaves the router configuration untouched. Automatic publishing uses the existing Python and TLS setup.
+
+```sh
+python3 scripts/app_bridge.py network-check
+python3 scripts/app_bridge.py serve --publish auto --state-dir /private/app-cellular-1 \
+  --alias my-phone --package com.example.reader --minutes 5
+```
+
+- `--publish auto` tries global IPv6 first, then a UPnP router with public IPv4. Select `--publish ipv6` or `--publish upnp` to choose a specific route. The phone must support the selected address family on LTE. The helper chooses the endpoint in the invitation. Add `--bind` to choose a local interface and `--router` to select your router’s private IPv4 address if default gateway detection fails.
+- For IPv4, use UPnP on a router you administer. The helper first checks for an existing rule and forwards only this session’s TLS port. It verifies the router reports a finite lease and attempts to remove its rule when the session ends. A confirmed lease expires even if cleanup cannot run. If the helper reports an uncertain cleanup, inspect that port’s forwarding entry in the router. Run again with `--port 0` to select another port. [UPnP port mapping and leases](https://upnp.org/specs/gw/UPnP-gw-WANIPConnection-v2-Service.pdf)
+- For IPv6, the helper uses an address routed to the PC. The host and router firewalls still need to allow inbound TCP to the port printed in `public_route`. An address check alone leaves outside reachability unverified. A successful connection with the phone’s Wi-Fi off verifies the LTE path. [Residential IPv6 firewall behavior](https://www.rfc-editor.org/info/rfc6092/)
+- If the router has a non-public WAN IPv4 address and the PC has no global IPv6, a rule on the local router alone cannot provide Internet access. An upstream router you administer can forward the same TCP port to the local router, which then forwards it to the PC. A carrier-controlled upstream network needs the ISP to supply a reachable address or forwarding. When the forwarding is already configured, use the ordinary `serve` command with the PC’s LAN `--bind`, the public `--host`, and the forwarded `--port`. [IETF shared IPv4 address space](https://www.rfc-editor.org/info/rfc6598/)
 
 ## Approve and use the connection
 
