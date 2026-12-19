@@ -179,15 +179,17 @@ def verify_caller(client, request):
         raise ValueError("This desktop's AnyDesk ID differs from the helper ID selected on the phone.")
 
 
-def launch(client, phone_id):
+def launch(client, phone_id=None):
     if sys.platform == "darwin":
         app = client.resolve().parent.parent.parent
         if app.suffix.lower() != ".app":
             raise ValueError("Point --anydesk to the executable inside the installed AnyDesk app bundle.")
-        subprocess.run(["/usr/bin/open", "-a", str(app), f"anydesk:{phone_id}"],
+        address = [f"anydesk:{phone_id}"] if phone_id is not None else []
+        subprocess.run(["/usr/bin/open", "-a", str(app), *address],
                        stdin=subprocess.DEVNULL, check=True, timeout=10)
     else:
-        process = subprocess.Popen([str(client), phone_id], stdin=subprocess.DEVNULL,
+        address = [phone_id] if phone_id is not None else []
+        process = subprocess.Popen([str(client), *address], stdin=subprocess.DEVNULL,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             result = process.wait(timeout=0.5)
