@@ -16,4 +16,6 @@ python3 companion/build_apk.py --out Agent-Activity.apk --keystore your-keystore
 
 See [phone setup and verification](../references/companion.md) for use with the skill.
 
+The [AnyDesk support screen](../references/anydesk.md) uses Android's launcher and share sheet. On the desktop, `scripts/anydesk_help.py` reviews the request and opens the installed client using AnyDesk's documented interfaces.
+
 The [host tests](host-tests/README.md) exercise Java sharing rules with a JDK. GitHub Actions also builds the full APK with Android SDK 36. Use the [device test plan](TEST_PLAN.md) for notification and invitation behavior on Android.

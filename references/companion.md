@@ -4,7 +4,7 @@ The optional app guides the owner to Android's Developer options and shows a qui
 
 ## Install and turn on the indicator
 
-1. Ask your agent for the APK, or download the signed [Agent Activity 1.7 APK](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.7.0/Agent-Activity.apk) from the project's [GitHub Release](https://github.com/tempothrone-star/Skill-Android/releases/tag/v1.7.0). The same APK installs on Android 5.0 and later. Open the downloaded file on the device and follow Android's installer prompts. [Build instructions](../companion/README.md)
+1. Ask your agent for the APK, or download the signed [Agent Activity 1.8 APK](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.8.0/Agent-Activity.apk) from the project's [GitHub Release](https://github.com/tempothrone-star/Skill-Android/releases/tag/v1.8.0). The same APK installs on Android 5.0 and later. Open the downloaded file on the device and follow Android's installer prompts. [Build instructions](../companion/README.md)
 2. Open **Agent Activity**. The app selects the USB or Wi-Fi setup directions for the detected Android version and only offers supported features. Switch on **Show activity indicator**, follow the notification prompt if Android shows one, and select **Preview notification**. Choose **Open About this device** if Developer options is hidden. When Developer options is visible, open it from the app and use the USB or Wireless debugging switch. Android handles the system changes and trust prompts. [Android setup](https://developer.android.com/studio/debug/dev-options)
 3. In Hermes or OpenClaw, say `/android-adb show activity on my-phone while you work` and specify the task. To check it directly, run the commands below on the paired ADB host, using `py -3` instead of `python3` on Windows.
 
@@ -20,7 +20,7 @@ For a remote agent, follow [verified SSH sharing](secure-sharing.md). **Allow re
 
 To keep debugging off, use [Share an app without ADB](app-sharing.md). It uses an encrypted app connection after the owner enables Accessibility and approves a timed invitation.
 
-For live help over Wi-Fi or mobile data, the **Remote help with AnyDesk** card opens the installed AnyDesk app or its official download page. Review and end sessions inside AnyDesk. [Attended AnyDesk setup](anydesk.md)
+For live help over Wi-Fi or mobile data, select **Set up remote help**. Agent Activity opens the official client or its download page, prepares a short-lived request for the selected desktop ID, and reminds you which caller to accept. Review and end sessions inside AnyDesk. [Attended AnyDesk setup](anydesk.md)
 
 ## Verify the phone's setup
 

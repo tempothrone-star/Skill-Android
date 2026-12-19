@@ -1,12 +1,42 @@
 # Attended remote help with AnyDesk
 
-Use this flow when a trusted person at a computer needs to view or interact with an Android phone while its owner is present. For example, the phone can use 4G/5G while the PC uses Wi-Fi. Both need internet access. Standard AnyDesk sessions use AnyDesk's service and require no ADB setup or PC-side inbound port forwarding. [Supported computers and phones](https://support.anydesk.com/supported-operating-systems) · [AnyDesk connection guide](https://support.anydesk.com/connect-to-a-remote-client)
+Use this flow for live help from a trusted person. The phone can use 4G/5G while the computer uses Wi-Fi. Both clients need internet access. Standard AnyDesk sessions can use AnyDesk's service without ADB or an inbound port on the PC. [Supported operating systems](https://support.anydesk.com/supported-operating-systems) · [AnyDesk connection guide](https://support.anydesk.com/connect-to-a-remote-client)
 
-1. On the phone, open Agent Activity and select **Open AnyDesk** under **Remote help with AnyDesk**. If the standard AnyDesk app is missing, **Get AnyDesk** opens its official Android download page. On the computer, get the client for your OS. [Android download](https://anydesk.com/en/downloads/android) · [Desktop downloads](https://anydesk.com/en/downloads)
-2. Enable interactive incoming requests in AnyDesk. Use the setting that shows requests only while the app is open, if available. Keep Unattended Access disabled. If you need input control, let AnyDesk recommend the matching control plugin and enable it in Accessibility yourself. [Interactive Access](https://support.anydesk.com/interactive-access) · [Android control plugins](https://support.anydesk.com/android-control-plugins)
-3. Share the phone's AnyDesk address privately with the expected helper. The helper enters it in their desktop client. Confirm the caller's AnyDesk ID through a trusted channel before accepting. If an access control list is available, use the helper's exact ID. Start with viewing permission. Enable input when needed and keep clipboard, file transfer and other permissions off unless the task requires them. On the phone, approve Android's screen-sharing prompt when it appears. [Accepting a connection](https://support.anydesk.com/docs/accepting-the-connection) · [Access Control List](https://support.anydesk.com/settings)
-4. When the task ends, use **Disconnect** in AnyDesk and verify its session ended. If you no longer need remote input, turn off the AnyDesk control plugin in Android Accessibility settings. Agent Activity's timer and **Stop sharing** apply to its own sessions. [AnyDesk on Android](https://support.anydesk.com/anydesk-for-android)
+## Set up the phone and helper
 
-If no request appears, keep AnyDesk in the foreground and confirm the correct address and that both clients are online. If the display works but touch does not, check the plugin and session permissions. AnyDesk lists Android 5+ for incoming viewing and Android 7+ for input control on supported devices. [Android requirements and troubleshooting](https://support.anydesk.com/anydesk-for-android)
+1. On Android, open Agent Activity 1.8 and tap **Set up remote help**. Tap **Open AnyDesk** to read the phone's numeric ID, or **Get AnyDesk** to open the official download page. Open the [official desktop client](https://anydesk.com/en/downloads) under the helper's desktop account.
+2. On the phone, allow interactive requests in AnyDesk. Use the option to show requests only while AnyDesk is open if offered, and keep Unattended Access off. For touch input, follow AnyDesk's prompt for the matching control plugin and enable it in Android Accessibility settings if required. Viewing can work without the plugin. [Interactive Access](https://support.anydesk.com/interactive-access) · [Android control plugins](https://support.anydesk.com/android-control-plugins)
+3. In a private terminal on the helper's computer, run the commands below. Share the reported helper ID privately with the phone owner. On Windows use `py -3` in place of `python3`. Run on the logged-in desktop that will display AnyDesk. With a portable or custom executable, insert `--anydesk ABSOLUTE_PATH` before the subcommand.
 
-Hermes and OpenClaw can guide this flow. AnyDesk restricts its Android control API to system apps. Agent Activity opens the client without passing an address or credentials. Use [Agent Activity app sharing](app-sharing.md) or the [verified ADB bridge](secure-sharing.md) for supported agent-driven actions. [Android API](https://support.anydesk.com/anydesk-for-android)
+```sh
+python3 scripts/anydesk_help.py doctor
+python3 scripts/anydesk_help.py doctor --show-id
+```
+
+4. Back in Agent Activity, enter **This phone’s AnyDesk ID** and **The helper’s AnyDesk ID**. Tap **Share support request**, choose a private channel, and send the one-line text to that helper. The phone shows the expected caller ID. The helper gets ten minutes from share time to send the request. The request contains only both numeric IDs, a creation time, and format metadata. Agent Activity leaves the choice of share destination to the phone owner.
+
+## Review and open the request
+
+Save the request text on the helper's desktop or use `--request -` to paste it into an interactive terminal. The helper reads the installed AnyDesk client's actual ID and checks that the phone selected it. Review prints the phone ID so you can verify it with the owner through your trusted channel.
+
+```sh
+python3 scripts/anydesk_help.py review --request support-request.txt
+python3 scripts/anydesk_help.py connect --request support-request.txt
+```
+
+The interactive command asks before launching. For a noninteractive Hermes or OpenClaw session, use `connect --request PATH --confirm-phone ID` only after the owner has confirmed that exact phone ID and asked to send the request. Windows and Linux use the vendor's documented client command. On macOS, the standard client supports opening requests through a URL handler starting with AnyDesk 6.3.1. [Windows CLI](https://support.anydesk.com/docs/command-line-interface-for-windows) · [Linux CLI](https://support.anydesk.com/docs/command-line-interface-for-linux) · [macOS CLI](https://support.anydesk.com/docs/command-line-interface-for-macos) · [AnyDesk URL handlers](https://support.anydesk.com/docs/url-handler)
+
+On the phone, keep AnyDesk open and compare the incoming caller ID with the helper's ID. Select viewing first. Enable touch, clipboard, and file transfer only when needed for the agreed task. Approve Android's screen-sharing prompt on the phone when it appears. Use **Disconnect** in AnyDesk to end the session. The ten-minute limit applies to opening the request with the helper. AnyDesk controls the active session and its permissions. [Accepting a connection](https://support.anydesk.com/docs/accepting-the-connection) · [Android session controls](https://support.anydesk.com/anydesk-for-android)
+
+## Recover a failed handoff
+
+| What you see | What to check |
+| --- | --- |
+| Desktop AnyDesk ID is unavailable | Open the client in the desktop session and wait for it to come online. Check the executable path if several clients are installed. |
+| Helper ID differs | Compare the actual desktop ID with the one the phone owner entered. Create a fresh request for the correct desktop. |
+| Request expired or clocks disagree | Enable automatic date and time on both devices, then create a new request. |
+| AnyDesk opens and the phone shows no request | Keep AnyDesk open on the phone, check interactive access and the phone address, and check that both clients are online. Review the [AnyDesk connectivity steps](https://support.anydesk.com/docs/disconnected-from-the-anydesk-network). |
+| Viewing works but touch does not | Check the approved session permissions, the installed control plugin, and its Accessibility setting. AnyDesk lists viewing from Android 5 and input from Android 7 on supported phones. |
+| No GUI or URL handler is available | Use the logged-in desktop client and manually enter the verified phone ID. On macOS, use the current standard client for the documented URL handler. |
+
+Agent Activity opens the installed Android client using Android's app launcher. AnyDesk's Android API for live status, IDs, and session management is reserved for system apps. Hermes and OpenClaw can help review and open an attended request. For agent-driven actions, use [Agent Activity app sharing](app-sharing.md) or the [verified ADB bridge](secure-sharing.md). [AnyDesk Android API](https://support.anydesk.com/anydesk-for-android)

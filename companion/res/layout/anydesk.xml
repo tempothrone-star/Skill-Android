@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/anydesk_screen" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fillViewport="true" android:background="@color/surface">
+    <LinearLayout android:id="@+id/anydesk_content" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_gravity="center_horizontal"
+        android:orientation="vertical" android:padding="24dp" android:focusableInTouchMode="true">
+        <Button android:id="@+id/anydesk_back" style="@style/SetupButton" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:background="@drawable/secondary_action"
+            android:text="@string/anydesk_back" android:textColor="@color/text_main" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:fontFamily="sans-serif-medium"
+            android:text="@string/anydesk_title" android:textColor="@color/text_main" android:textSize="27sp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:text="@string/anydesk_help"
+            android:textColor="@color/text_secondary" android:textSize="15sp" />
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:background="@drawable/surface_card"
+            android:orientation="vertical" android:padding="18dp">
+            <TextView android:id="@+id/anydesk_status" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:fontFamily="sans-serif-medium"
+                android:textColor="@color/text_main" android:textSize="17sp" />
+            <Button android:id="@+id/anydesk_open" style="@style/SetupButton" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="8dp" android:background="@drawable/secondary_action"
+                android:text="@string/anydesk_download" android:textColor="@color/text_main" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/anydesk_request" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="14dp" android:background="@drawable/surface_card"
+            android:importantForAutofill="noExcludeDescendants" android:orientation="vertical" android:padding="18dp">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium" android:text="@string/anydesk_request_title"
+                android:textColor="@color/text_main" android:textSize="20sp" />
+            <EditText android:id="@+id/anydesk_phone_id" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="9dp" android:hint="@string/anydesk_phone_id"
+                android:inputType="phone" android:maxLength="24" android:saveEnabled="false" android:singleLine="true"
+                android:textColor="@color/text_main" android:textColorHint="@color/text_secondary" />
+            <EditText android:id="@+id/anydesk_helper_id" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="@string/anydesk_helper_id"
+                android:inputType="phone" android:maxLength="24" android:saveEnabled="false" android:singleLine="true"
+                android:textColor="@color/text_main" android:textColorHint="@color/text_secondary" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" android:text="@string/anydesk_request_help"
+                android:textColor="@color/text_secondary" android:textSize="14sp" />
+            <Button android:id="@+id/anydesk_share" style="@style/SetupButton" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="12dp" android:background="@drawable/primary_action"
+                android:filterTouchesWhenObscured="true" android:text="@string/anydesk_share" android:textColor="@color/primary_action_text" />
+        </LinearLayout>
+
+        <TextView android:id="@+id/anydesk_caller" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="14dp" android:accessibilityLiveRegion="polite" android:textColor="@color/text_main"
+            android:textSize="15sp" android:visibility="gone" />
+    </LinearLayout>
+</ScrollView>

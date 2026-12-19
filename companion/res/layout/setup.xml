@@ -156,9 +156,9 @@
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginTop="8dp" android:text="@string/anydesk_help"
                 android:textColor="@color/text_secondary" android:textSize="14sp" />
-            <Button android:id="@+id/anydesk_open" style="@style/SetupButton" android:layout_width="match_parent"
+            <Button android:id="@+id/anydesk_setup" style="@style/SetupButton" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:layout_marginTop="12dp" android:background="@drawable/secondary_action"
-                android:text="@string/anydesk_download" android:textColor="@color/text_main" />
+                android:text="@string/anydesk_setup" android:textColor="@color/text_main" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

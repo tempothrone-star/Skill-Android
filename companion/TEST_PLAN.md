@@ -19,6 +19,8 @@ Run these checks on Android 7 or 8 for alarm-based notification expiry, and Andr
 
 ## AnyDesk handoff
 
-1. With AnyDesk absent, tap **Get AnyDesk** and verify it opens the official Android download page. On an Android image without a browser, check that a dialog shows the same URL.
-2. With the official app installed, return to Agent Activity. Tap **Open AnyDesk** and check that it opens the client without starting a session or passing a remote address.
-3. With the phone on mobile data and the computer on Wi-Fi, open AnyDesk on both. On the phone, check the caller's ID, grant view access, then disconnect from AnyDesk. Add input only when the phone supports the matching plugin and the owner approves it.
+1. Tap **Set up remote help**. With AnyDesk absent, **Get AnyDesk** should open its official Android download page, or show the URL on Android images without a browser.
+2. With the standard client installed, check **Open AnyDesk** opens the client and lets you return to the setup screen. Check that invalid and duplicate IDs cannot open the share sheet.
+3. Enter the two numeric IDs, tap **Share support request**, and pick a private destination. Check that the shared request matches the IDs and the returned screen shows the expected caller.
+4. Run `anydesk_help.py review` against the request on the caller's desktop. An expired request, wrong caller ID, or different confirmed phone ID must fail. Check that `connect` opens the official desktop client after confirmation.
+5. With the phone on mobile data and the computer on Wi-Fi, compare the caller's ID on the phone, grant view access, and disconnect from AnyDesk. Add input only when the phone supports the matching plugin and the owner approves it.

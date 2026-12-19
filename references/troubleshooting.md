@@ -39,3 +39,7 @@ python3 scripts/android_adb.py --adb 'C:\Users\Me\AppData\Local\Android\Sdk\plat
 Use the `host-path` result for a file argument of the **same executable** in `adb install`, `push`, or `pull`. Keep files on a mounted Windows drive if the Windows tool cannot use WSL's network file path. This translation is for computer-side filenames. Android paths such as `/sdcard/Download` stay Android paths. Python's `screenshot` command already writes the PNG directly on the host and works without shell redirection. [Microsoft WSL interoperability](https://learn.microsoft.com/windows/wsl/interop)
 
 On macOS and Linux, use `python3` with a compatible native ADB build. On Windows, use `py -3` or `python`. Containers and remote agents can call the helper on the real phone host or on a private bridge when direct USB or Wi-Fi access is unavailable. Install or configure the bridge on a supported host when your OS or CPU lacks Platform-Tools. [Official Platform-Tools](https://developer.android.com/tools/releases/platform-tools)
+
+## Attended help over mobile data
+
+For an AnyDesk request, run `python3 scripts/anydesk_help.py doctor` on the helper's desktop. Use `review --request PATH` to check that the installed AnyDesk ID matches the helper selected on the phone. For a wrong ID, offline client, expired request, or view-only session, follow the [AnyDesk troubleshooting steps](anydesk.md#recover-a-failed-handoff).
