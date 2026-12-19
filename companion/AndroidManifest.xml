@@ -8,6 +8,7 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.faketouch" android:required="false" />
     <queries>
+        <package android:name="com.anydesk.anydeskandroid" />
         <intent><action android:name="android.settings.SETTINGS" /></intent>
         <intent><action android:name="android.settings.SECURITY_SETTINGS" /></intent>
         <intent><action android:name="android.settings.ACCESSIBILITY_SETTINGS" /></intent>

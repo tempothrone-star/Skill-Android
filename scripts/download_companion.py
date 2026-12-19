@@ -12,7 +12,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 RELEASE = "v1.7.0"
 APK_URL = f"https://github.com/tempothrone-star/Skill-Android/releases/download/{RELEASE}/Agent-Activity.apk"
-APK_SHA256 = "64f5e3350dc564369d940e9c1a2f17297ad75573ec246ca0a340b27bba297e82"
+APK_SHA256 = "c415aa95d386b556d8eff717b704f440a2b2e8ce51b099fc32e9057ebc9f70af"
 MAX_BYTES = 8 * 1024 * 1024
 ASSET_HOSTS = {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 

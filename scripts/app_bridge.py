@@ -114,46 +114,48 @@ def authenticate_phone(phone, ticket, deadline):
 def wait_for_phone(server, tls, ticket):
     end = time.monotonic() + INVITE_WAIT
     pending = {}
-    with ThreadPoolExecutor(max_workers=PENDING_LIMIT) as pool:
-        try:
-            while time.monotonic() < end:
-                for job in [job for job in pending if job.done()]:
-                    phone, _, deadline = pending.pop(job)
-                    if job.result() and time.monotonic() < deadline:
-                        try:
-                            send(phone, {"ready": True})
-                        except OSError:
-                            phone.close()
-                            continue
-                        return phone
-                    phone.close()
-                remaining = min(0.1, max(0.01, end - time.monotonic()))
-                if len(pending) >= PENDING_LIMIT:
-                    wait(pending, timeout=remaining, return_when=FIRST_COMPLETED)
-                    continue
-                server.settimeout(remaining)
-                try:
-                    connection, peer = server.accept()
-                except socket.timeout:
-                    continue
-                deadline = min(end, time.monotonic() + HANDSHAKE_LIMIT)
-                if sum(item[1] == peer[0] for item in pending.values()) >= PEER_LIMIT:
-                    connection.close()
-                    continue
-                try:
-                    phone = tls.wrap_socket(connection, server_side=True, do_handshake_on_connect=False)
-                except OSError:
-                    connection.close()
-                    continue
-                job = pool.submit(authenticate_phone, phone, ticket, deadline)
-                pending[job] = (phone, peer[0], deadline)
-        finally:
-            for phone, _, _ in pending.values():
-                try:
-                    phone.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
+    pool = ThreadPoolExecutor(max_workers=PENDING_LIMIT)
+    try:
+        while time.monotonic() < end:
+            for job in [job for job in pending if job.done()]:
+                phone, _, deadline = pending.pop(job)
+                if job.result() and time.monotonic() < deadline:
+                    try:
+                        send(phone, {"ready": True})
+                    except OSError:
+                        phone.close()
+                        continue
+                    return phone
                 phone.close()
+            remaining = min(0.1, max(0.01, end - time.monotonic()))
+            if len(pending) >= PENDING_LIMIT:
+                wait(pending, timeout=remaining, return_when=FIRST_COMPLETED)
+                continue
+            server.settimeout(remaining)
+            try:
+                connection, peer = server.accept()
+            except socket.timeout:
+                continue
+            deadline = min(end, time.monotonic() + HANDSHAKE_LIMIT)
+            if sum(item[1] == peer[0] for item in pending.values()) >= PEER_LIMIT:
+                connection.close()
+                continue
+            try:
+                phone = tls.wrap_socket(connection, server_side=True, do_handshake_on_connect=False)
+            except OSError:
+                connection.close()
+                continue
+            job = pool.submit(authenticate_phone, phone, ticket, deadline)
+            pending[job] = (phone, peer[0], deadline)
+    finally:
+        for job, (phone, _, _) in pending.items():
+            try:
+                socket.socket.shutdown(phone, socket.SHUT_RDWR)
+            except OSError:
+                pass
+            # Close after the TLS worker has released the socket on every OS.
+            job.add_done_callback(lambda _, connection=phone: connection.close())
+        pool.shutdown(wait=False, cancel_futures=True)
     raise ValueError("The invitation expired before the phone joined.")
 
 
@@ -202,7 +204,8 @@ def serve(args):
         raise ValueError("Use --port 0 or an unprivileged port for app sharing.")
     if args.host and not re.fullmatch(r"[a-zA-Z0-9.:%-]{1,253}", args.host):
         raise ValueError("Use a DNS name or a literal IP address for the phone endpoint.")
-    if not ALIAS.fullmatch(args.alias) or not PACKAGE.fullmatch(args.package) or args.package == COMPANION:
+    if (not ALIAS.fullmatch(args.alias) or not PACKAGE.fullmatch(args.package) or args.package == COMPANION
+            or args.package.startswith("com.anydesk.")):
         raise ValueError("Use a device alias and an approved app package.")
     ids = list(dict.fromkeys(args.tap_id))
     if len(ids) > 16 or any(not RESOURCE.fullmatch(i) or not i.startswith(args.package + ":id/") or len(i) > 250 for i in ids):

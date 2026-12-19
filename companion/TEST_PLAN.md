@@ -16,3 +16,9 @@ Use an emulator or an Android device you administer. Build with `companion/build
 3. Check that **App sharing is on** has its own **Stop sharing** action. Tap it and confirm a subsequent `check` fails. Repeat with a short session and let it expire. Turn the service off in Accessibility settings to verify the app can no longer accept invitations.
 
 Run these checks on Android 7 or 8 for alarm-based notification expiry, and Android 13 or newer for runtime notification permissions. An Android build and host tests run in CI. Notification actions and device settings still need an Android run.
+
+## AnyDesk handoff
+
+1. With AnyDesk absent, tap **Get AnyDesk** and verify it opens the official Android download page. On an Android image without a browser, check that a dialog shows the same URL.
+2. With the official app installed, return to Agent Activity. Tap **Open AnyDesk** and check that it opens the client without starting a session or passing a remote address.
+3. With the phone on mobile data and the computer on Wi-Fi, open AnyDesk on both. On the phone, check the caller's ID, grant view access, then disconnect from AnyDesk. Add input only when the phone supports the matching plugin and the owner approves it.

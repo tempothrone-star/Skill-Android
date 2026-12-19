@@ -90,4 +90,8 @@
     <string name="active_summary">An Android task is in progress.</string>
     <string name="preview_title">Agent activity preview</string>
     <string name="preview_summary">This preview clears automatically.</string>
+    <string name="anydesk_title">Remote help with AnyDesk</string>
+    <string name="anydesk_help">Get help over Wi-Fi or mobile data. Check the caller’s ID and choose permissions in AnyDesk. Use AnyDesk to disconnect when you’re finished.</string>
+    <string name="anydesk_download">Get AnyDesk</string>
+    <string name="anydesk_open">Open AnyDesk</string>
 </resources>

@@ -1,6 +1,6 @@
 ---
 name: android-adb
-description: Set up, reconnect, and operate your Android device with ADB or the approved Agent Activity app-sharing mode. Use for Android UI automation, debugging, and ADB recovery after a host restart.
+description: Set up, reconnect, and operate your Android device with ADB or approved Agent Activity app sharing. Use for Android automation, ADB recovery, and guiding attended AnyDesk remote help.
 ---
 
 # Android ADB
@@ -16,6 +16,8 @@ Read [device guardrails](references/guardrails.md) before the first device task.
 - Use the skill directory as the command working directory. Use `python3` on Linux/macOS and `py -3` or `python` on Windows. On unsupported OSes and in cloud or container setups without local USB or Wi-Fi reachability, use a supported [ADB bridge host](references/remote.md).
 
 ## Use owner-approved remote sharing
+
+For live remote help over mobile data, guide the owner through [attended AnyDesk setup](references/anydesk.md). The phone owner verifies the caller, grants the minimum permissions, and ends the session in AnyDesk. Leave the approval and permission controls to the owner. For agent automation, use the ADB or Agent Activity routes below.
 
 When the owner asks to keep ADB off, use [app sharing without ADB](references/app-sharing.md). Use Agent Activity 1.7 or later with a new 16-character invitation code for one app and a timed on-phone approval. For mobile data, run `app_bridge.py network-check` before using `serve --publish` at the owner's request. Inspect accessible control IDs and use an exact owner-approved ID for taps. Screenshots, shell commands, files, and app installation require an authorized ADB path.
 

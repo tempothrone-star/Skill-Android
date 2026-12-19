@@ -20,6 +20,8 @@ For a remote agent, follow [verified SSH sharing](secure-sharing.md). **Allow re
 
 To keep debugging off, use [Share an app without ADB](app-sharing.md). It uses an encrypted app connection after the owner enables Accessibility and approves a timed invitation.
 
+For live help over Wi-Fi or mobile data, the **Remote help with AnyDesk** card opens the installed AnyDesk app or its official download page. Review and end sessions inside AnyDesk. [Attended AnyDesk setup](anydesk.md)
+
 ## Verify the phone's setup
 
 The app compares **Developer options off**, **Developer options on**, and **Debugging connected and approved**. Android redacts the Developer options status for ordinary apps. The app's verified badge appears only after an authorized ADB host reaches it and expires after 30 seconds. [Android Settings API](https://developer.android.com/reference/android/provider/Settings.Global#DEVELOPMENT_SETTINGS_ENABLED)

@@ -44,6 +44,7 @@ final class AppInvitation {
                 || !alias.matches("[a-z0-9][a-z0-9-]{0,63}") || minutes < 1 || minutes > 60 || ids.length() > 16
                 || !packageName.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
                 || packageName.startsWith("com.android.") || packageName.startsWith("com.lbe.security.miui")
+                || packageName.startsWith("com.anydesk.")
                 || packageName.matches("(?i).*(?:\\.)(?:settings|permissioncontroller|securitycenter|packageinstaller)(?:\\.|$).*")
                 || packageName.equals("com.skillandroid.indicator")) {
             throw new JSONException("Invalid app bridge invitation");

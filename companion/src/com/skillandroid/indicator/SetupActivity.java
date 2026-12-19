@@ -33,6 +33,8 @@ import java.util.List;
 public final class SetupActivity extends Activity {
     private static final String ASKED = "notification_permission_asked";
     private static final int SELECT_INVITATION = 2;
+    private static final String ANYDESK_PACKAGE = "com.anydesk.anydeskandroid";
+    private static final Uri ANYDESK_DOWNLOAD = Uri.parse("https://anydesk.com/en/downloads/android");
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable updateStatus = this::render;
     private boolean resumed;
@@ -152,6 +154,7 @@ public final class SetupActivity extends Activity {
                 selectInvitation();
             }
         });
+        findViewById(R.id.anydesk_open).setOnClickListener(view -> openAnyDesk());
     }
 
     @Override
@@ -160,6 +163,8 @@ public final class SetupActivity extends Activity {
         resumed = true;
         RemoteAccess.reconcile(this);
         AppBridgeService.clearStaleNotice(this);
+        ((Button) findViewById(R.id.anydesk_open)).setText(
+                anyDeskLaunchIntent() == null ? R.string.anydesk_download : R.string.anydesk_open);
         render();
     }
 
@@ -388,6 +393,28 @@ public final class SetupActivity extends Activity {
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setTextColor(statusColor(R.color.hero_end));
     }
 
+
+    private Intent anyDeskLaunchIntent() {
+        return getPackageManager().getLaunchIntentForPackage(ANYDESK_PACKAGE);
+    }
+
+    private void openAnyDesk() {
+        Intent launch = anyDeskLaunchIntent();
+        try {
+            if (launch != null) {
+                startActivity(launch);
+                return;
+            }
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            // Continue to the official download if the installed client cannot open.
+        }
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, ANYDESK_DOWNLOAD).addCategory(Intent.CATEGORY_BROWSABLE));
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            new AlertDialog.Builder(this).setTitle(R.string.anydesk_download)
+                    .setMessage(ANYDESK_DOWNLOAD.toString()).setPositiveButton(android.R.string.ok, null).show();
+        }
+    }
 
     private void openSystemPage(String action) {
         try {
