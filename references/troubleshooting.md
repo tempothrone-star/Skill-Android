@@ -42,4 +42,4 @@ On macOS and Linux, use `python3` with a compatible native ADB build. On Windows
 
 ## Attended help over mobile data
 
-For an AnyDesk request, run `python3 scripts/anydesk_help.py doctor` on the helper's desktop. Use `review --request PATH` to check that the installed AnyDesk ID matches the helper selected on the phone. For a wrong ID, offline client, expired request, or view-only session, follow the [AnyDesk troubleshooting steps](anydesk.md#recover-a-failed-handoff).
+For attended AnyDesk help, run `python3 scripts/anydesk_help.py doctor --request PATH` on the helper's desktop. It reports client and request findings without printing either ID by default. In a hosted session, use `review --offline --request PATH` to check format and expiry before handing the request to the desktop. Follow the [AnyDesk troubleshooting steps](anydesk.md#recover-a-failed-handoff) for each finding.

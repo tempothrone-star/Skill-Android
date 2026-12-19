@@ -40,6 +40,37 @@ class AnyDeskHelpTests(unittest.TestCase):
         self.source.write_bytes(b"[" * 1010)
         with self.assertRaises(ValueError):
             anydesk_help.read_request(str(self.source), self.now)
+        canonical = json.dumps(self.request)
+        self.source.write_text(canonical.replace('"version": 1', '"version": 2, "version": 1'), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            anydesk_help.read_request(str(self.source), self.now)
+
+    def test_doctor_reports_environment_and_checks_the_request_privately(self):
+        self.write_request()
+        responses = {"--version": "9.1", "--get-status": "Offline", "--get-id": "2345678901"}
+        with patch.object(anydesk_help, "desktop_context", return_value="wsl-headless"), \
+                patch.object(anydesk_help, "find_client", return_value=Path("anydesk")), \
+                patch.object(anydesk_help, "client_query", side_effect=lambda _, flag: responses[flag]), \
+                patch.object(anydesk_help.time, "time", return_value=self.now):
+            report = anydesk_help.doctor_report(None, False, str(self.source))
+            self.assertTrue(report["download_url"].endswith("/windows"))
+            self.assertEqual(report["request"], {"valid": True, "helper_matches": False, "seconds_left": 590})
+            self.assertEqual({entry["code"] for entry in report["findings"]},
+                             {"desktop_required", "client_offline", "caller_id_mismatch"})
+            private_output = json.dumps(report)
+            for identity in ("123456789", "2345678900", "2345678901"):
+                self.assertNotIn(identity, private_output)
+            self.assertEqual(anydesk_help.doctor_report(None, True, None)["helper_id"], "2345678901")
+
+    def test_offline_review_does_not_find_or_launch_a_client(self):
+        self.write_request()
+        args = ["anydesk_help", "review", "--offline", "--request", str(self.source)]
+        with patch.object(sys, "argv", args), patch.object(anydesk_help, "find_client") as find, \
+                patch.object(anydesk_help.time, "time", return_value=self.now), redirect_stdout(io.StringIO()) as output:
+            anydesk_help.main()
+        find.assert_not_called()
+        self.assertEqual(json.loads(output.getvalue()),
+                         {"phone_suffix": "6789", "helper_matches": None, "seconds_left": 590})
 
     def test_review_and_explicit_connect_check_locally_reported_id(self):
         self.write_request()
@@ -70,9 +101,31 @@ class AnyDeskHelpTests(unittest.TestCase):
 
     def test_native_launcher_uses_only_the_numeric_target(self):
         with patch.object(anydesk_help.sys, "platform", "linux"), patch.object(anydesk_help.subprocess, "Popen") as start:
+            start.return_value.wait.return_value = 0
             anydesk_help.launch(Path("AnyDesk executable"), "123456789")
             self.assertEqual(start.call_args.args[0], ["AnyDesk executable", "123456789"])
+            start.return_value.wait.return_value = 2
+            with self.assertRaisesRegex(ValueError, "exited with status 2"):
+                anydesk_help.launch(Path("AnyDesk executable"), "123456789")
         app = Path.cwd() / "AnyDesk.app"
         with patch.object(anydesk_help.sys, "platform", "darwin"), patch.object(anydesk_help.subprocess, "run") as start:
             anydesk_help.launch(app / "Contents/MacOS/AnyDesk", "123456789")
             self.assertEqual(start.call_args.args[0], ["/usr/bin/open", "-a", str(app.resolve()), "anydesk:123456789"])
+
+    def test_connect_distinguishes_offline_client_from_a_handoff(self):
+        self.write_request()
+        responses = {"--get-status": "Offline", "--get-id": self.request["helper_id"]}
+        args = ["anydesk_help", "connect", "--request", str(self.source), "--confirm-phone", self.request["phone_id"], "--json"]
+        with patch.object(sys, "argv", args), patch.object(anydesk_help, "find_client", return_value=Path("anydesk")), \
+                patch.object(anydesk_help, "client_query", side_effect=lambda _, flag: responses[flag]), \
+                patch.object(anydesk_help, "launch") as launch, patch.object(anydesk_help.time, "time", return_value=self.now), \
+                redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()) as error:
+            with self.assertRaises(SystemExit):
+                anydesk_help.main()
+            launch.assert_not_called()
+            self.assertIn("offline", error.getvalue())
+            responses["--get-status"] = "Online"
+            anydesk_help.main()
+            launch.assert_called_once_with(Path("anydesk"), self.request["phone_id"])
+        self.assertEqual(json.loads(output.getvalue()),
+                         {"state": "handed_to_client", "phone_approval": "unverified"})

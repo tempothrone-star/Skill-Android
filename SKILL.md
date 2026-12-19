@@ -1,6 +1,6 @@
 ---
 name: android-adb
-description: Set up, reconnect, and operate your Android device with ADB or approved Agent Activity app sharing. Use for Android automation, ADB recovery, and guiding attended AnyDesk remote help.
+description: Set up, reconnect, and operate authorized Android devices with ADB or Agent Activity. Use for Android automation, ADB recovery, and diagnosing or handing off attended AnyDesk sessions over Wi-Fi or mobile data.
 ---
 
 # Android ADB
@@ -17,7 +17,7 @@ Read [device guardrails](references/guardrails.md) before the first device task.
 
 ## Use owner-approved remote sharing
 
-For attended remote help, read [AnyDesk setup](references/anydesk.md). Run `scripts/anydesk_help.py doctor` on the helper's logged-in desktop and use `doctor --show-id` only when the owner needs the caller ID in a private session. Ask the owner to use **Set up remote help** in Agent Activity 1.8 and share the request privately. Use `review --request PATH` to check the selected caller. Run `connect --request PATH --confirm-phone ID` only when the owner confirms that phone ID and authorizes sending the request. The owner checks the caller, approves permissions, and disconnects in AnyDesk. Use the ADB or Agent Activity routes below for agent-driven actions.
+For attended remote help, follow the [AnyDesk workflow for Hermes and OpenClaw](references/anydesk.md#hermes-and-openclaw). Run `scripts/anydesk_help.py doctor --request PATH` on the helper's logged-in desktop to diagnose the client and check the selected caller. A hosted agent can check request age with `review --offline` and hand off to the desktop. Keep IDs private. Use `connect --json --request PATH --confirm-phone ID` only after the owner confirms the exact phone ID and asks to send the request. Treat `handed_to_client` as a local handoff and wait for the owner to verify the caller and approve in AnyDesk. If a request stalls, check both client windows before retrying. Use ADB or Agent Activity app sharing for agent-driven actions.
 
 When the owner asks to keep ADB off, use [app sharing without ADB](references/app-sharing.md). Use Agent Activity 1.7 or later with a new 16-character invitation code for one app and a timed on-phone approval. For mobile data, run `app_bridge.py network-check` before using `serve --publish` at the owner's request. Inspect accessible control IDs and use an exact owner-approved ID for taps. Screenshots, shell commands, files, and app installation require an authorized ADB path.
 
