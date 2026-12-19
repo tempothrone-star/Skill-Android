@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
@@ -61,7 +62,8 @@ final class Indicator {
         }
         Status status = Status.IDLE;
         for (StatusBarNotification notification : manager(context).getActiveNotifications()) {
-            if (notification.getId() != NOTIFICATION_ID) {
+            if (notification.getId() != NOTIFICATION_ID || RemoteAccess.WINDOW.equals(notification.getTag())
+                    || AppBridgeService.WINDOW.equals(notification.getTag())) {
                 continue;
             }
             if (PREVIEW_TAG.equals(notification.getTag())) {
@@ -133,6 +135,42 @@ final class Indicator {
         if (Build.VERSION.SDK_INT < 23) {
             legacyNotices.put(session, SystemClock.elapsedRealtime() + timeout);
         }
+    }
+
+    @SuppressWarnings("deprecation")
+    static void showSharingWindow(Context context, String tag, int title, String description, long remaining,
+                                  String action, String window) {
+        if (Build.VERSION.SDK_INT < 24 || remaining <= 0) {
+            return;
+        }
+        PendingIntent open = PendingIntent.getActivity(context, 0, new Intent(context, SetupActivity.class),
+                PendingIntent.FLAG_UPDATE_CURRENT | immutableFlag());
+        Intent stopRequest = new Intent(context, RemoteStopReceiver.class).setAction(action)
+                .setData(Uri.fromParts("agent-activity", window, null));
+        PendingIntent stop = PendingIntent.getBroadcast(context, 0, stopRequest, immutableFlag());
+        Notification.Builder notice = (Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(context, CHANNEL) : legacyNotice(context))
+                .setSmallIcon(R.drawable.ic_activity)
+                .setColor(Color.rgb(8, 127, 115))
+                .setContentTitle(context.getString(title))
+                .setContentText(description)
+                .setContentIntent(open)
+                .setDeleteIntent(stop)
+                .setCategory(Notification.CATEGORY_STATUS)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setOnlyAlertOnce(true)
+                .setOngoing(true)
+                .setShowWhen(true)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true)
+                .setWhen(System.currentTimeMillis() + remaining)
+                .addAction(new Notification.Action.Builder(R.drawable.ic_activity, context.getString(R.string.remote_stop_button), stop).build());
+        if (Build.VERSION.SDK_INT >= 26) {
+            notice.setTimeoutAfter(remaining);
+        } else {
+            LegacyExpiryReceiver.schedule(context, tag, remaining);
+        }
+        manager(context).notify(tag, NOTIFICATION_ID, notice.build());
     }
 
     @SuppressWarnings("deprecation")

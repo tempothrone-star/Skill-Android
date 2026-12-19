@@ -25,21 +25,28 @@ public final class IndicatorReceiver extends BroadcastReceiver {
         String action = intent.getAction();
         boolean request = REMOTE_REQUEST.equals(action);
         if (request || REMOTE_CHECK.equals(action) || REMOTE_ACTIVITY.equals(action)) {
+            RemoteAccess.reconcile(context);
             String token = intent.getStringExtra("proof");
             if (token == null || !token.matches("[0-9a-f]{64}")) {
                 return;
             }
-            int status = RemoteAccess.availability(context, token, request);
+            String clientKey = intent.getStringExtra("clientkey");
+            if (clientKey != null && !clientKey.matches("SHA256:[A-Za-z0-9+/]{43}")) {
+                setResultCode(8);
+                return;
+            }
+            int status = RemoteAccess.availability(context, token, clientKey, request);
             if (status == 1 && request) {
                 String alias = intent.getStringExtra("device");
                 if (alias == null || !alias.matches("[a-z0-9][a-z0-9-]{0,63}")) {
                     return;
                 }
-                status = RemoteAccess.request(token, alias);
+                status = RemoteAccess.request(token, alias, clientKey);
             } else if (status == 1 && REMOTE_ACTIVITY.equals(action)) {
+                RemoteAccess.noteActivity(intent.getStringExtra("kind"));
                 Indicator.show(context, RemoteAccess.NOTICE, false, RemoteAccess.noticeDuration());
             }
-            setResultCode(status);
+            setResultCode(status == 1 && clientKey != null ? 9 : status);
             return;
         }
         String session = intent.getStringExtra("session");

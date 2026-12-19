@@ -1,5 +1,11 @@
 package com.skillandroid.indicator;
 
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.net.Uri;
+import android.provider.Settings;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -12,6 +18,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 final class AppInvitation {
+    static final int VERSION = 2;
     final String host;
     final int port;
     final String fingerprint;
@@ -32,13 +39,13 @@ final class AppInvitation {
         packageName = input.getString("package");
         minutes = input.getInt("minutes");
         JSONArray ids = input.getJSONArray("ids");
-        if (input.getInt("version") != 1 || !host.matches("[a-zA-Z0-9.:%-]{1,253}")
+        if (input.getInt("version") != VERSION || !host.matches("[a-zA-Z0-9.:%-]{1,253}")
                 || port < 1 || port > 65535 || !fingerprint.matches("[0-9a-f]{64}") || !ticket.matches("[0-9a-f]{64}")
                 || !alias.matches("[a-z0-9][a-z0-9-]{0,63}") || minutes < 1 || minutes > 60 || ids.length() > 16
                 || !packageName.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
-                || packageName.startsWith("com.android.") || packageName.startsWith("com.google.android.permissioncontroller")
-                || packageName.startsWith("com.miui.securitycenter") || packageName.startsWith("com.lbe.security.miui")
-                || packageName.contains(".packageinstaller") || packageName.equals("com.skillandroid.indicator")) {
+                || packageName.startsWith("com.android.") || packageName.startsWith("com.lbe.security.miui")
+                || packageName.matches("(?i).*(?:\\.)(?:settings|permissioncontroller|securitycenter|packageinstaller)(?:\\.|$).*")
+                || packageName.equals("com.skillandroid.indicator")) {
             throw new JSONException("Invalid app bridge invitation");
         }
         Set<String> scope = new LinkedHashSet<>();
@@ -66,6 +73,24 @@ final class AppInvitation {
             buffer.write(chunk, 0, size);
         }
         byte[] data = buffer.toByteArray();
-        return new AppInvitation(new JSONObject(new String(data, StandardCharsets.UTF_8)), RemoteAccess.verificationCode(data));
+        return new AppInvitation(new JSONObject(new String(data, StandardCharsets.UTF_8)), RemoteAccess.verificationCode(data, 8));
+    }
+
+    @SuppressWarnings("deprecation")
+    boolean targetsSensitiveSystemUi(Context context) {
+        Intent installer = new Intent(Intent.ACTION_INSTALL_PACKAGE)
+                .setDataAndType(Uri.parse("content://com.skillandroid.indicator/probe.apk"), "application/vnd.android.package-archive");
+        Intent[] sensitive = {new Intent(Settings.ACTION_SETTINGS), new Intent(Settings.ACTION_SECURITY_SETTINGS),
+                new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+                new Intent("android.intent.action.MANAGE_PERMISSIONS"), installer};
+        PackageManager packages = context.getPackageManager();
+        for (Intent intent : sensitive) {
+            for (ResolveInfo handler : packages.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)) {
+                if (handler.activityInfo != null && packageName.equals(handler.activityInfo.packageName)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }

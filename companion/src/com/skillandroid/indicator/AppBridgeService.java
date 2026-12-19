@@ -2,6 +2,7 @@ package com.skillandroid.indicator;
 
 import android.accessibilityservice.AccessibilityService;
 import android.app.KeyguardManager;
+import android.content.Context;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -23,6 +24,7 @@ import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
@@ -33,7 +35,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public final class AppBridgeService extends AccessibilityService {
-    private static final String NOTICE = "app-bridge";
+    static final String WINDOW = "app-bridge";
+    private static final String NOTICE = "app-bridge-action";
     private static final int MAX_FRAME = 65536;
     private static final Pattern CONSEQUENCE = Pattern.compile("\\b(?:send|post|publish|invite|submit|upload|report|delete|erase|remove|"
             + "uninstall|overwrite|replace|clear (?:data|storage|history)|reset|format|confirm|pay|purchase|buy|checkout|order|transfer|"
@@ -66,6 +69,23 @@ public final class AppBridgeService extends AccessibilityService {
     static void stop() {
         if (active()) {
             instance.finish(instance.session, R.string.app_bridge_idle);
+        }
+    }
+
+    static void stopFromNotice(Context context, String window) {
+        if (active()) {
+            if (window.equals(instance.session.windowId)) {
+                stop();
+            }
+        } else {
+            clearStaleNotice(context);
+        }
+    }
+
+    static void clearStaleNotice(Context context) {
+        if (!active() && Indicator.posted(context, WINDOW)) {
+            Indicator.clear(context, WINDOW);
+            Indicator.clear(context, NOTICE);
         }
     }
 
@@ -105,7 +125,9 @@ public final class AppBridgeService extends AccessibilityService {
         session = next;
         status = R.string.app_bridge_connecting;
         main.postDelayed(next.expiry, next.remaining());
-        Indicator.show(this, NOTICE, false, next.remaining());
+        Indicator.showSharingWindow(this, WINDOW, R.string.app_window_title,
+                getString(R.string.app_window_summary, invitation.packageName), next.remaining(),
+                RemoteStopReceiver.STOP_APP, next.windowId);
         new Thread(next::connect, "agent-app-bridge").start();
     }
 
@@ -117,11 +139,12 @@ public final class AppBridgeService extends AccessibilityService {
         main.removeCallbacks(target.expiry);
         target.close();
         Indicator.clear(this, NOTICE);
+        Indicator.clear(this, WINDOW);
         status = result;
     }
 
     private JSONObject act(Session target, JSONObject request) throws Exception {
-        if (session != target || target.remaining() <= 0 || !canShare() || !Indicator.posted(this, NOTICE)) {
+        if (session != target || target.remaining() <= 0 || !canShare() || !Indicator.posted(this, WINDOW)) {
             finish(target, R.string.app_bridge_idle);
             return error("Sharing ended. Wake the phone and approve a new session.");
         }
@@ -184,17 +207,19 @@ public final class AppBridgeService extends AccessibilityService {
                 }
             }
             if (action.equals("inspect")) {
+                Indicator.show(this, NOTICE, false, Math.max(1, Math.min(20_000L, target.remaining())));
                 return new JSONObject().put("package", target.invite.packageName).put("controls", controls);
             }
             if (match == null || target.remaining() <= 0 || !canShare() || !match.refresh()
                     || !selected.equals(match.getViewIdResourceName()) || !match.isVisibleToUser()
-                    || !match.isEnabled() || !match.isClickable() || !Indicator.posted(this, NOTICE)
+                    || !match.isEnabled() || !match.isClickable() || !Indicator.posted(this, WINDOW)
                     || !inApprovedWindow(match, target.invite.packageName, windowId)) {
                 return error("The approved control is unavailable on the current screen.");
             }
             if (requiresOwner(selected, match)) {
                 return error("This control requires you to act on the phone.");
             }
+            Indicator.show(this, NOTICE, false, Math.max(1, Math.min(20_000L, target.remaining())));
             return new JSONObject().put("clicked", match.performAction(AccessibilityNodeInfo.ACTION_CLICK)).put("id", selected);
         } finally {
             for (AccessibilityNodeInfo node : nodes) {
@@ -239,6 +264,7 @@ public final class AppBridgeService extends AccessibilityService {
 
     private final class Session {
         final AppInvitation invite;
+        final String windowId = UUID.randomUUID().toString();
         final long expiresAt;
         final Runnable expiry = () -> finish(this, R.string.app_bridge_expired);
         private Socket socket;
@@ -294,7 +320,7 @@ public final class AppBridgeService extends AccessibilityService {
                         verified.startHandshake();
                         DataInputStream input = new DataInputStream(verified.getInputStream());
                         DataOutputStream output = new DataOutputStream(verified.getOutputStream());
-                        write(output, new JSONObject().put("version", 1).put("ticket", invite.ticket));
+                        write(output, new JSONObject().put("version", AppInvitation.VERSION).put("ticket", invite.ticket));
                         if (!read(input).optBoolean("ready")) {
                             return;
                         }

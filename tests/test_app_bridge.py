@@ -1,11 +1,15 @@
 import importlib
+from contextlib import ExitStack
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import socket
+import ssl
 import struct
+import shutil
 import sys
 import time
-from unittest import TestCase
+from tempfile import TemporaryDirectory
+from unittest import TestCase, mock, skipUnless
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -13,6 +17,25 @@ bridge = importlib.import_module("app_bridge")
 
 
 class AppBridgeTests(TestCase):
+    @skipUnless(shutil.which("openssl"), "needs OpenSSL to create the test server certificate")
+    def test_idle_connections_do_not_block_an_approved_tls_client(self):
+        with TemporaryDirectory() as directory, ExitStack() as stack:
+            root = Path(directory)
+            server = stack.enter_context(bridge.listener("127.0.0.1", 0))
+            pool = stack.enter_context(ThreadPoolExecutor())
+            tls, _ = bridge.make_certificate(root)
+            client_tls = ssl.create_default_context(cafile=str(root / "cert.pem"))
+            client_tls.check_hostname = False
+            with mock.patch.object(bridge, "INVITE_WAIT", 8):
+                pending = pool.submit(bridge.wait_for_phone, server, tls, "expected")
+                for _ in range(2):
+                    stack.enter_context(socket.create_connection(server.getsockname(), timeout=2.5))
+                connection = stack.enter_context(socket.create_connection(server.getsockname(), timeout=2.5))
+                phone = stack.enter_context(client_tls.wrap_socket(connection))
+                bridge.send(phone, {"version": bridge.INVITE_VERSION, "ticket": "expected"})
+                self.assertEqual(bridge.receive(phone), {"ready": True})
+                stack.enter_context(pending.result(timeout=2.5))
+
     def test_oversized_frame_is_rejected_before_reading_the_payload(self):
         sender, receiver = socket.socketpair()
         with sender, receiver:

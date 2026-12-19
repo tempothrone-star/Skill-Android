@@ -38,7 +38,7 @@ On Windows PowerShell, use `"$HOME/.hermes/skills/android-adb"` or the equivalen
 
 Start with `/android-adb help me set up my phone`. Follow the phone's authorization prompts in person. Existing paired hosts generally reconnect without a new pairing code when Android debugging stays available.
 
-For on-phone setup and activity notifications, ask `/android-adb send me the Agent Activity APK` or [download the signed APK from GitHub](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.6.0/Agent-Activity.apk). The same APK installs on Android 5.0 and later. App sharing without ADB requires Android 7 or later. [Companion setup guide](references/companion.md) · [Android task guide](references/automation.md)
+For on-phone setup and activity notifications, ask `/android-adb send me the Agent Activity APK` or [download the signed APK from GitHub](https://github.com/tempothrone-star/Skill-Android/releases/download/v1.7.0/Agent-Activity.apk). The same APK installs on Android 5.0 and later. App sharing without ADB requires Android 7 or later. [Companion setup guide](references/companion.md) · [Android task guide](references/automation.md)
 
 ## Host commands
 

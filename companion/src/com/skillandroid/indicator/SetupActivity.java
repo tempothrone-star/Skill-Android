@@ -26,6 +26,9 @@ import android.widget.FrameLayout;
 import android.widget.Switch;
 import android.widget.TextView;
 import java.io.InputStream;
+import java.text.DateFormat;
+import java.util.Date;
+import java.util.List;
 
 public final class SetupActivity extends Activity {
     private static final String ASKED = "notification_permission_asked";
@@ -42,6 +45,7 @@ public final class SetupActivity extends Activity {
     private Switch remoteSharing;
     private TextView remoteStatus;
     private Button remoteReview;
+    private Button remoteLog;
     private TextView adbStatus;
     private TextView appBridgeStatus;
     private Button appBridgeSettings;
@@ -100,6 +104,7 @@ public final class SetupActivity extends Activity {
         remoteSharing = findViewById(R.id.remote_sharing);
         remoteStatus = findViewById(R.id.remote_status);
         remoteReview = findViewById(R.id.remote_review);
+        remoteLog = findViewById(R.id.remote_log);
         appBridgeStatus = findViewById(R.id.app_bridge_status);
         appBridgeSettings = findViewById(R.id.app_bridge_settings);
         appBridgeInvite = findViewById(R.id.app_bridge_invite);
@@ -137,6 +142,7 @@ public final class SetupActivity extends Activity {
             chooseRemoteDuration();
         });
         remoteReview.setOnClickListener(view -> reviewRemoteRequest());
+        remoteLog.setOnClickListener(view -> showRemoteActivity());
         appBridgeSettings.setOnClickListener(view -> openSystemPage(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         appBridgeInvite.setOnClickListener(view -> {
             if (AppBridgeService.active()) {
@@ -152,6 +158,8 @@ public final class SetupActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        RemoteAccess.reconcile(this);
+        AppBridgeService.clearStaleNotice(this);
         render();
     }
 
@@ -174,6 +182,11 @@ public final class SetupActivity extends Activity {
         remoteSharing.setEnabled(canShare);
         remoteSharing.setChecked(RemoteAccess.enabled());
         remoteReview.setVisibility(canShare && RemoteAccess.pendingToken() != null ? View.VISIBLE : View.GONE);
+        long requests = RemoteAccess.recordedTotal();
+        remoteLog.setVisibility(requests > 0 ? View.VISIBLE : View.GONE);
+        if (requests > 0) {
+            remoteLog.setText(getString(R.string.remote_log_button, requests));
+        }
         CharSequence remoteText = remoteStatusText(canShare);
         if (!remoteStatus.getText().equals(remoteText)) {
             remoteStatus.setText(remoteText);
@@ -280,11 +293,17 @@ public final class SetupActivity extends Activity {
         if (token == null) {
             return;
         }
+        String key = RemoteAccess.pendingKey();
         String message = getString(R.string.remote_verify_message, RemoteAccess.deviceAlias(),
-                RemoteAccess.verificationCode(token), RemoteAccess.minutes());
+                RemoteAccess.verificationCode(token), RemoteAccess.minutes(),
+                key == null ? getString(R.string.remote_key_unreported) : key);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.remote_verify_title).setMessage(message)
                 .setPositiveButton(R.string.remote_verify_allow, (window, which) -> {
-                    if (!RemoteAccess.approve(token)) {
+                    if (RemoteAccess.approve(token)) {
+                        Indicator.showSharingWindow(this, RemoteAccess.WINDOW, R.string.remote_window_title,
+                                getString(R.string.remote_window_summary, RemoteAccess.deviceAlias()),
+                                RemoteAccess.remainingMillis(), RemoteStopReceiver.STOP_ADB, RemoteAccess.windowId());
+                    } else {
                         RemoteAccess.stop(this);
                     }
                     render();
@@ -293,6 +312,25 @@ public final class SetupActivity extends Activity {
                     render();
                 }).show();
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
+    }
+
+    private void showRemoteActivity() {
+        DateFormat time = DateFormat.getTimeInstance(DateFormat.MEDIUM);
+        StringBuilder message = new StringBuilder(getText(R.string.remote_log_note));
+        List<RemoteAccess.Action> actions = RemoteAccess.recentActions();
+        for (int i = actions.size() - 1; i >= 0; i--) {
+            RemoteAccess.Action action = actions.get(i);
+            int label;
+            switch (action.kind) {
+                case "inspect": label = R.string.remote_kind_inspect; break;
+                case "screenshot": label = R.string.remote_kind_screenshot; break;
+                case "tap": label = R.string.remote_kind_tap; break;
+                default: label = R.string.remote_kind_other;
+            }
+            message.append('\n').append(time.format(new Date(action.time))).append("  ·  ").append(getText(label));
+        }
+        new AlertDialog.Builder(this).setTitle(R.string.remote_log_title).setMessage(message)
+                .setPositiveButton(android.R.string.ok, null).show();
     }
 
     private void selectInvitation() {
@@ -328,6 +366,11 @@ public final class SetupActivity extends Activity {
 
     private void reviewInvitation(AppInvitation invitation) {
         if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        if (invitation.targetsSensitiveSystemUi(this)) {
+            new AlertDialog.Builder(this).setMessage(R.string.app_bridge_protected)
+                    .setPositiveButton(android.R.string.ok, null).show();
             return;
         }
         String scope = invitation.tapIds.isEmpty() ? getString(R.string.app_bridge_view_only)

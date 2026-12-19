@@ -2,6 +2,7 @@
 """Run a timed, owner-approved Agent Activity session without ADB."""
 
 import argparse
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import ExitStack
 import hashlib
 import ipaddress
@@ -23,6 +24,10 @@ from remote_bridge import ALIAS, COMPANION, PACKAGE, RESOURCE
 
 MAX_FRAME = 65536
 INVITE_WAIT = 600
+INVITE_VERSION = 2
+HANDSHAKE_LIMIT = 4
+PENDING_LIMIT = 16
+PEER_LIMIT = 4
 
 
 def read_exact(sock, size, deadline):
@@ -91,27 +96,64 @@ def make_certificate(directory):
     return context, fingerprint
 
 
+def authenticate_phone(phone, ticket, deadline):
+    try:
+        phone.settimeout(max(0.01, deadline - time.monotonic()))
+        phone.do_handshake()
+        if time.monotonic() >= deadline:
+            return False
+        phone.settimeout(deadline - time.monotonic())
+        hello = receive(phone)
+        token = hello.get("ticket", "")
+        return (time.monotonic() < deadline and hello.get("version") == INVITE_VERSION
+                and isinstance(token, str) and token.isascii() and secrets.compare_digest(token, ticket))
+    except (OSError, EOFError, ValueError):
+        return False
+
+
 def wait_for_phone(server, tls, ticket):
-    deadline = time.monotonic() + INVITE_WAIT
-    while time.monotonic() < deadline:
-        server.settimeout(max(0.1, deadline - time.monotonic()))
-        conn, _ = server.accept()
-        phone = None
+    end = time.monotonic() + INVITE_WAIT
+    pending = {}
+    with ThreadPoolExecutor(max_workers=PENDING_LIMIT) as pool:
         try:
-            conn.settimeout(min(4, max(0.1, deadline - time.monotonic())))
-            phone = tls.wrap_socket(conn, server_side=True)
-            phone.settimeout(min(4, max(0.1, deadline - time.monotonic())))
-            hello = receive(phone)
-            token = hello.get("ticket", "")
-            if (time.monotonic() < deadline and hello.get("version") == 1 and isinstance(token, str)
-                    and token.isascii() and secrets.compare_digest(token, ticket)):
-                send(phone, {"ready": True})
-                return phone
-        except (OSError, EOFError, ValueError):
-            pass
-        if phone is not None:
-            phone.close()
-        conn.close()
+            while time.monotonic() < end:
+                for job in [job for job in pending if job.done()]:
+                    phone, _, deadline = pending.pop(job)
+                    if job.result() and time.monotonic() < deadline:
+                        try:
+                            send(phone, {"ready": True})
+                        except OSError:
+                            phone.close()
+                            continue
+                        return phone
+                    phone.close()
+                remaining = min(0.1, max(0.01, end - time.monotonic()))
+                if len(pending) >= PENDING_LIMIT:
+                    wait(pending, timeout=remaining, return_when=FIRST_COMPLETED)
+                    continue
+                server.settimeout(remaining)
+                try:
+                    connection, peer = server.accept()
+                except socket.timeout:
+                    continue
+                deadline = min(end, time.monotonic() + HANDSHAKE_LIMIT)
+                if sum(item[1] == peer[0] for item in pending.values()) >= PEER_LIMIT:
+                    connection.close()
+                    continue
+                try:
+                    phone = tls.wrap_socket(connection, server_side=True, do_handshake_on_connect=False)
+                except OSError:
+                    connection.close()
+                    continue
+                job = pool.submit(authenticate_phone, phone, ticket, deadline)
+                pending[job] = (phone, peer[0], deadline)
+        finally:
+            for phone, _, _ in pending.values():
+                try:
+                    phone.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                phone.close()
     raise ValueError("The invitation expired before the phone joined.")
 
 
@@ -184,14 +226,14 @@ def serve(args):
             port = endpoint.getsockname()[1]
             if route:
                 connections.enter_context(route.publish(port, INVITE_WAIT + args.minutes * 60 + 30))
-            invite_data = json.dumps({"version": 1, "host": host, "port": port,
+            invite_data = json.dumps({"version": INVITE_VERSION, "host": host, "port": port,
                                       "fingerprint": fingerprint, "ticket": ticket, "alias": args.alias,
                                       "package": args.package, "ids": ids, "minutes": args.minutes}).encode("ascii")
             invitation.write_bytes(invite_data)
             invitation.chmod(0o600)
             controller.write_text(json.dumps({"port": control.getsockname()[1], "secret": secret}), encoding="ascii")
             controller.chmod(0o600)
-            code = hashlib.sha256(invite_data).hexdigest()[:8].upper()
+            code = hashlib.sha256(invite_data).hexdigest()[:16].upper()
             details = {"invite": str(invitation), "verification_code": code, "alias": args.alias}
             if route:
                 details["public_route"] = {**route.report(), "port": port}

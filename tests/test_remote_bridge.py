@@ -79,10 +79,11 @@ class RemoteBridgeTests(TestCase):
                 mock.patch.object(bridge, "resolve_transport", return_value={"transport_id": 5}), \
                 mock.patch.object(bridge, "inspect_screen", return_value=screen), \
                 mock.patch.object(bridge, "phone_access", side_effect=[None, bridge.AdbError("sharing expired")]), \
-                mock.patch.object(bridge, "tap_element") as tap:
+                mock.patch.object(bridge, "tap_element", return_value={"decision": "allow"}) as tap:
             with self.assertRaisesRegex(bridge.AdbError, "sharing expired"):
                 bridge.bridge_action(args, ("tap", "com.example.app:id/open", "phone", PROOF))
-            tap.assert_not_called()
+            tap.assert_called_once()
+            self.assertTrue(tap.call_args.kwargs["screen_only"])
 
     def test_alias_mismatch_stops_before_touching_adb(self):
         with mock.patch.object(bridge, "find_adb") as adb:

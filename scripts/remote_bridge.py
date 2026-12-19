@@ -39,6 +39,7 @@ PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+\Z")
 RESOURCE = re.compile(r"([A-Za-z0-9_.]+):id/[A-Za-z0-9_.]+\Z")
 ALIAS = re.compile(r"[a-z0-9][a-z0-9-]{0,63}\Z")
 PROOF = re.compile(r"[0-9a-f]{64}\Z")
+CLIENT_FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}")
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 JPEG_MAGIC = b"\xff\xd8\xff"
 MAX_PNG = 8 * 1024 * 1024
@@ -205,22 +206,59 @@ def client(config, request):
     return response
 
 
-def phone_access(binary, transport, proof, activity=False, device=None):
+def phone_access(binary, transport, proof, activity=False, device=None, kind=None, client_key=None):
     action = "REMOTE_REQUEST" if device else "REMOTE_ACTIVITY" if activity else "REMOTE_CHECK"
     extras = ["--es", "proof", proof]
     if device:
         extras.extend(["--es", "device", device])
+    if kind in ("inspect", "screenshot", "tap"):
+        extras.extend(["--es", "kind", kind])
+    if client_key:
+        extras.extend(["--es", "clientkey", client_key])
     output = adb(binary, "-t", str(transport), "shell", "am", "broadcast", "--user", "current",
                  "-n", COMPANION + "/.IndicatorReceiver", "-a", COMPANION + "." + action, *extras)
     match = re.search(r"Broadcast completed: result=(-?\d+)", output)
     code = int(match[1]) if match else 0
-    if code != 1:
+    if code == 1 and client_key:
+        raise AdbError("Install Agent Activity 1.7 or later to enforce the configured SSH client key.")
+    if code != (9 if client_key else 1):
         raise AdbError({3: "Enable Agent Activity notifications on the phone.",
                         4: "Start a new sharing timer on the phone and request a connection.",
                         5: "Wake and unlock the phone in person.",
                         6: "Verified remote sharing requires Android 7 or later. Use local authorized ADB on this device.",
-                        7: "A connection request is waiting for the phone owner to review. A different request cannot replace it."}
+                        7: "A connection request is waiting for the phone owner to review. A different request cannot replace it.",
+                        8: "The approved sharing window belongs to a different client key. Ask the phone owner for a new window."}
                        .get(code, "Install and open Agent Activity 1.5 or later on the phone."))
+
+
+def client_fingerprint(value):
+    if not CLIENT_FINGERPRINT.fullmatch(value):
+        raise argparse.ArgumentTypeError("Use the SHA256:... fingerprint printed by ssh-keygen for the client public key.")
+    return value
+
+
+def verified_client_key(expected):
+    if expected is None:
+        return None
+    path = os.environ.get("SSH_USER_AUTH")
+    if not path:
+        raise AdbError("Set ExposeAuthInfo yes on the origin OpenSSH account to verify the client key.")
+    try:
+        with Path(path).open("rb") as info:
+            raw = info.read(8193)
+        fields = raw.split()
+        if len(raw) > 8192 or len(fields) != 3 or fields[:2] != [b"publickey", b"ssh-ed25519"]:
+            raise ValueError("Expected one Ed25519 authentication entry")
+        public = base64.b64decode(fields[2], validate=True)
+        header = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20"
+        if not public.startswith(header) or len(public) != len(header) + 32:
+            raise ValueError("Invalid Ed25519 public key blob")
+        actual = "SHA256:" + base64.b64encode(hashlib.sha256(public).digest()).decode("ascii").rstrip("=")
+    except (OSError, ValueError) as error:
+        raise AdbError("The origin SSH account did not report one usable Ed25519 client key.") from error
+    if not hmac.compare_digest(expected, actual):
+        raise AdbError("The authenticated SSH client key differs from the configured fingerprint.")
+    return actual
 
 
 def parse_request(stdin):
@@ -299,6 +337,7 @@ def bridge_action(args, request):
     identifier = detail if action == "tap" else None
     if device != args.alias:
         raise AdbError("This SSH key points to a different enrolled device. Confirm the alias with the bridge owner.")
+    client_key = verified_client_key(getattr(args, "client_fingerprint", None))
     if action == "tap":
         package = RESOURCE.fullmatch(identifier)[1]
         if package not in args.tap_package or package == COMPANION or package == "android" or package.startswith(
@@ -315,15 +354,23 @@ def bridge_action(args, request):
             raise AdbError("The bridge account has no enrolled phone for this key.")
         transport = resolve_transport(binary, phone, None)["transport_id"]
     if action == "pair":
-        phone_access(binary, transport, proof, device=device)
-        return {"device_alias": device, "waiting_for_owner": True}
-    phone_access(binary, transport, proof, activity=action != "check")
+        phone_access(binary, transport, proof, device=device, client_key=client_key)
+        return {"device_alias": device, "waiting_for_owner": True, "client_fingerprint": client_key}
+    phone_access(binary, transport, proof, client_key=client_key)
     if action == "check":
-        return {"ready": True, "device_alias": device, "tap_packages": args.tap_package}
+        return {"ready": True, "device_alias": device, "tap_packages": args.tap_package,
+                "client_key_bound": client_key is not None}
     screen = inspect_screen(binary, transport)
     if screen["password_field"] or any(SYSTEM_APPROVAL_UI.search(package) for package in screen["packages"]):
         raise AdbError("A protected screen is visible. Ask the phone owner to complete it in person.")
-    phone_access(binary, transport, proof)
+    if action == "tap":
+        items = screen["elements"]
+        if any(item["id"] == identifier and item["package"] != package for item in items):
+            raise AdbError("The visible control did not match the approved application.")
+        verdict = tap_element(binary, transport, items, identifier, None, screen_only=True, screen_packages=screen["packages"])
+        if verdict["decision"] != "allow":
+            raise AdbError("This remote control requires an action by the phone owner.")
+    phone_access(binary, transport, proof, activity=True, kind=action, client_key=client_key)
     if action == "screenshot":
         result = subprocess.run([binary, "-t", str(transport), "exec-out", "screencap", "-p"],
                                 capture_output=True, timeout=18, stdin=subprocess.DEVNULL)
@@ -337,12 +384,6 @@ def bridge_action(args, request):
              "description": item["description"][:160], "enabled": item["enabled"], "clickable": item["clickable"]}
             for item in screen["elements"][:80]
         ]}
-    items = screen["elements"]
-    if any(item["id"] == identifier and item["package"] != package for item in items):
-        raise AdbError("The visible control did not match the approved application.")
-    verdict = tap_element(binary, transport, items, identifier, None, screen_only=True, screen_packages=screen["packages"])
-    if verdict["decision"] != "allow":
-        raise AdbError("This remote control requires an action by the phone owner.")
     return tap_element(binary, transport, items, identifier, None, screen_packages=screen["packages"])
 
 
@@ -440,6 +481,8 @@ def main():
     server.add_argument("--state-dir", required=True)
     server.add_argument("--adb")
     server.add_argument("--tap-package", action="append", default=[])
+    server.add_argument("--client-fingerprint", type=client_fingerprint,
+                        help="Verify and display the expected Ed25519 client key for this forced command")
     log = commands.add_parser("audit", help="Show the bridge's recent request log (run by the bridge owner)")
     log.add_argument("--state-dir", required=True)
     log.add_argument("--tail", type=int, default=50)

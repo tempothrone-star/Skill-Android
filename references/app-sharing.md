@@ -1,6 +1,6 @@
 # Share one Android app without ADB
 
-Agent Activity 1.6 or later can connect from Android 7+ to the agent host over Wi-Fi or mobile data. Developer options and the USB cable can stay off. Android requires the phone owner to enable **Agent Activity sharing** in Accessibility settings. Each connection also requires an on-phone review and approval. [Android Accessibility service lifecycle](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService#lifecycle)
+Agent Activity 1.7 or later can connect from Android 7+ to the agent host over Wi-Fi or mobile data. Developer options and the USB cable can stay off. Android requires the phone owner to enable **Agent Activity sharing** in Accessibility settings. Each connection requires on-phone approval. Update the app and skill together, then generate a fresh invitation with the 16-character confirmation code. [Android Accessibility service lifecycle](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService#lifecycle)
 
 During the approved window, the skill can list visible, enabled control IDs from one selected app and tap individually approved controls. It returns IDs and approval status. The available commands are `check`, `inspect`, `tap`, and `stop`. Use ADB for screenshots, shell commands, package and file operations, and other debugging tasks. Use the phone itself for protected prompts or sensitive screens.
 
@@ -37,7 +37,7 @@ python3 scripts/app_bridge.py serve --publish auto --state-dir /private/app-cell
 ## Approve and use the connection
 
 1. In Agent Activity, enable **Show activity indicator** and allow notifications. Under **Share an app without ADB**, open Accessibility settings and enable **Agent Activity sharing** there. On devices that restrict settings for sideloaded apps, Android may require the owner to explicitly allow restricted settings from the app’s information page. [Android restricted settings](https://support.google.com/android/answer/12623953)
-2. Back in Agent Activity, choose **Open invitation** and select the private invitation file. Verify the device alias, code, host, duration, app package and any allowed controls. Tap **Approve connection** only if they match. Open the chosen app. Keep the phone unlocked and awake during use.
+2. Back in Agent Activity, choose **Open invitation** and select the private invitation file. Verify the device alias, all 16 characters of the code, host, duration, app package and any allowed controls. Tap **Approve connection** only if they match. Check that the exact package belongs to the regular app you intend to share. Android identifies handlers for its settings and permission screens, and Agent Activity also blocks known restricted packages. The owner’s package review covers vendor-specific screens. Open the chosen app and keep the phone unlocked and awake during use.
 3. Run these commands under the same host account that started `serve`.
 
 ```sh
@@ -47,4 +47,4 @@ python3 scripts/app_bridge.py client --state-dir /private/app-session-1 tap --id
 python3 scripts/app_bridge.py client --state-dir /private/app-session-1 stop
 ```
 
-The phone owner can stop sharing directly in Agent Activity. Ending the session, closing the host process, or losing the connection requires a fresh invitation. The phone checks expiry, lock state, notifications, window ownership and the exact approved control before acting. If a tap times out or results in an unexpected screen, verify the state before attempting another tap.
+The phone owner can tap **Stop sharing** in the active notification or **Stop app sharing** in Agent Activity. Stopping or expiring the session ends remote access. Android keeps the Accessibility service enabled in the background while idle until the owner switches **Agent Activity sharing** off in Accessibility settings. Disable it there to remove its permission to inspect app windows. Ending the session, closing the host process, or losing the connection requires a fresh invitation. The phone checks expiry, lock state, notifications, window ownership and the approved control before acting. If a tap times out or results in an unexpected screen, verify the state before attempting another tap.

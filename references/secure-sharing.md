@@ -52,6 +52,17 @@ python3 scripts/remote_bridge.py client --config /absolute/bridge.json tap --id 
 
 The server checks the expected alias against the key's enrolled device and resolves its saved identity. Every action requires an authenticated SSH transport, the approved proof, an unlocked phone, and notification permission. The proof stays in a private `.session` file beside the client configuration. Keep that directory private and outside shared folders. If the `pair` response is lost, `pair --retry` resends the same proof. A fresh `pair` starts a new proof. Stop the previous window on the phone before starting a new one. Raw ADB and interactive shell commands are outside the bridge protocol.
 
+## Phone-side controls and SSH key verification
+
+- Agent Activity 1.7 shows **Remote access is on** for the whole approved window. The notification counts down and has a **Stop sharing** button. **Recent bridge activity** shows the time and kind of up to 50 requests that passed the phone’s permission check. The list excludes screen content and resets when the owner starts a new window.
+- For an entry that should bind phone approval to the actual SSH client key, enable `ExposeAuthInfo yes` on the dedicated origin OpenSSH account, then include `--client-fingerprint SHA256:...` in that key’s forced command. Use the fingerprint from `ssh-keygen -l -E sha256 -f client_key.pub`. Leave user-controlled SSH environment settings disabled for this account. The server checks the configured fingerprint against the Ed25519 key OpenSSH authenticated, and Agent Activity 1.7 requires the same fingerprint for the approved proof on every request. The forwarding relay has its own keys and is separate from the origin account. [OpenSSH authentication information](https://man.openbsd.org/sshd_config#ExposeAuthInfo)
+
+```text
+restrict,command="/absolute/python3 /absolute/Skill-Android/scripts/remote_bridge.py serve --state-dir /absolute/private-state --adb /absolute/adb --alias my-phone --client-fingerprint SHA256:CLIENT_KEY_FINGERPRINT" ssh-ed25519 CLIENT_PUBLIC_KEY
+```
+
+When configured, `pair` returns the verified `client_fingerprint`. Compare the full fingerprint with the intended agent’s fingerprint through a trusted channel, and compare the value displayed in **Review connection** on the phone. An origin without the option can continue using proof-based approval. Configuring key binding requires the 1.7 phone app and an OpenSSH origin configured to expose the authenticated key.
+
 ## Faster, smaller, and auditable requests
 
 These are optional. The default behavior above is unchanged.
